@@ -12,7 +12,9 @@ import org.springframework.stereotype.Component;
 import in.koreatech.koin.global.auth.exception.AuthenticationException;
 import in.koreatech.koin.socket.session.service.ChatSocketSessionRegistry;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class ConnectInterceptor implements ChannelInterceptor {
@@ -26,6 +28,18 @@ public class ConnectInterceptor implements ChannelInterceptor {
         if (headers == null) {
             return message;
         }
+        try {
+            return validate(message, headers);
+        } catch (RuntimeException exception) {
+            // Spring은 거부 원인 없이 ERROR 한 줄만 남기므로(CONNECT 실패는 그마저 생략) 어느 검사에서 막혔는지 남긴다.
+            log.warn("Chat socket frame rejected: session={}, command={}, destination={}, error={}, at={}",
+                headers.getSessionId(), commandName(headers), headers.getDestination(),
+                exception.getClass().getSimpleName(), rejectedAt(exception));
+            throw exception;
+        }
+    }
+
+    private Message<?> validate(Message<?> message, StompHeaderAccessor headers) {
         String sessionId = headers.getSessionId();
         StompCommand command = headers.getCommand();
         if (command == null) {
@@ -51,5 +65,28 @@ public class ConnectInterceptor implements ChannelInterceptor {
             sessions.heartbeat(sessionId);
         }
         return message;
+    }
+
+    private String commandName(StompHeaderAccessor headers) {
+        if (headers.getCommand() != null) {
+            return headers.getCommand().name();
+        }
+        if (headers.getMessageType() == SimpMessageType.HEARTBEAT) {
+            return "HEARTBEAT";
+        }
+        return String.valueOf(headers.getMessageType());
+    }
+
+    private String rejectedAt(RuntimeException exception) {
+        for (StackTraceElement frame : exception.getStackTrace()) {
+            // denied()는 예외를 만드는 곳이라 건너뛰고, 그것을 부른 검사 메서드를 남긴다.
+            if (frame.getClassName().startsWith("in.koreatech.koin.socket")
+                && !frame.getClassName().equals(ConnectInterceptor.class.getName())
+                && !frame.getMethodName().equals("denied")) {
+                return frame.getClassName().substring(frame.getClassName().lastIndexOf('.') + 1)
+                    + "." + frame.getMethodName() + ":" + frame.getLineNumber();
+            }
+        }
+        return "unknown";
     }
 }
