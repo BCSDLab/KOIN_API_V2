@@ -32,8 +32,8 @@ public class ConnectInterceptor implements ChannelInterceptor {
             return validate(message, headers);
         } catch (RuntimeException exception) {
             // Spring은 거부 원인 없이 ERROR 한 줄만 남기므로(CONNECT 실패는 그마저 생략) 어느 검사에서 막혔는지 남긴다.
-            log.warn("Chat socket frame rejected: session={}, command={}, destination={}, error={}, at={}",
-                headers.getSessionId(), commandName(headers), headers.getDestination(),
+            log.warn("Chat socket frame rejected: session={}, command={}, error={}, at={}",
+                headers.getSessionId(), commandName(headers),
                 exception.getClass().getSimpleName(), rejectedAt(exception));
             throw exception;
         }
