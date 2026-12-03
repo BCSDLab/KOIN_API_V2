@@ -1,5 +1,6 @@
 package in.koreatech.koin.unit.domain.community.article.service.summary;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
@@ -19,7 +20,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import org.mockito.ArgumentCaptor;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 
 import in.koreatech.koin.domain.community.article.service.summary.ArticleAiSummaryProperties;
 import in.koreatech.koin.domain.community.article.service.summary.ArticleAiSummaryService;
@@ -90,7 +98,7 @@ class ArticleAiSummaryWorkerTest {
     }
 
     @Test
-    void 재선별_횟수를_넘어도_4개면_재시도_대기로_전환한다() {
+    void 재선별과_이전_기준_생성_후에도_4개면_재시도_대기로_전환한다() {
         ArticleSummarySourceSeed seed = sourceSeed();
         ArticleSummarySource source = source();
         when(articleAiSummaryService.getGenerationSeed(1, "worker")).thenReturn(Optional.of(seed));
@@ -100,14 +108,14 @@ class ArticleAiSummaryWorkerTest {
 
         worker.process(1, "worker");
 
-        verify(articleSummaryAiClient, times(2)).summarize(any(ArticleSummaryPrompt.class));
+        verify(articleSummaryAiClient, times(3)).summarize(any(ArticleSummaryPrompt.class));
         verify(articleAiSummaryService).completeFailure(eq(1), eq("worker"), contains("최대 3개"));
         verify(articleAiSummaryService, never()).completeSuccess(any(), any(), any(), any());
         verify(articleAiSummaryService, never()).skip(any(), any(), any());
     }
 
     @Test
-    void 재선별_결과가_비어있으면_일시_실패로_처리해_재시도_가능하게_한다() {
+    void 재선별과_이전_기준_생성_결과가_비어있으면_재시도_가능하게_한다() {
         ArticleSummarySourceSeed seed = sourceSeed();
         ArticleSummarySource source = source();
         when(articleAiSummaryService.getGenerationSeed(1, "worker")).thenReturn(Optional.of(seed));
@@ -117,10 +125,50 @@ class ArticleAiSummaryWorkerTest {
 
         worker.process(1, "worker");
 
-        verify(articleSummaryAiClient, times(2)).summarize(any(ArticleSummaryPrompt.class));
-        verify(articleAiSummaryService).completeFailure(eq(1), eq("worker"), contains("재선별 결과"));
+        verify(articleSummaryAiClient, times(3)).summarize(any(ArticleSummaryPrompt.class));
+        verify(articleAiSummaryService).completeFailure(eq(1), eq("worker"), contains("재작성 결과"));
         verify(articleAiSummaryService, never()).skip(any(), any(), any());
         verify(articleAiSummaryService, never()).completeSuccess(any(), any(), any(), any());
+    }
+
+    @Test
+    void 이전_200자_기준_생성도_길이_검증에_실패하면_ERROR_로그_없이_재시도_가능한_실패로_처리한다() {
+        ArticleSummarySourceSeed seed = sourceSeed();
+        ArticleSummarySource source = source();
+        when(articleAiSummaryService.getGenerationSeed(1, "worker")).thenReturn(Optional.of(seed));
+        when(sourceReader.read(seed)).thenReturn(source);
+        when(articleSummaryAiClient.summarize(any(ArticleSummaryPrompt.class))).thenReturn(over200Result());
+        ListAppender<ILoggingEvent> logs = captureWorkerLogs();
+
+        try {
+            worker.process(1, "worker");
+        } finally {
+            releaseWorkerLogs(logs);
+        }
+
+        verify(articleAiSummaryService).completeFailure(eq(1), eq("worker"), eq("요약 문장이 200자를 초과했습니다."));
+        assertThat(logs.list).noneSatisfy(event -> assertThat(event.getLevel()).isEqualTo(Level.ERROR));
+        assertThat(logs.list).anySatisfy(event -> {
+            assertThat(event.getLevel()).isEqualTo(Level.WARN);
+            assertThat(event.getFormattedMessage()).contains("summaryId: 1");
+        });
+    }
+
+    @Test
+    void 예상하지_못한_예외는_ERROR로_기록하고_재시도_가능한_실패로_처리한다() {
+        ArticleSummarySourceSeed seed = sourceSeed();
+        when(articleAiSummaryService.getGenerationSeed(1, "worker")).thenReturn(Optional.of(seed));
+        when(sourceReader.read(seed)).thenThrow(new IllegalStateException("unexpected"));
+        ListAppender<ILoggingEvent> logs = captureWorkerLogs();
+
+        try {
+            worker.process(1, "worker");
+        } finally {
+            releaseWorkerLogs(logs);
+        }
+
+        verify(articleAiSummaryService).completeFailure(eq(1), eq("worker"), eq("IllegalStateException: unexpected"));
+        assertThat(logs.list).anySatisfy(event -> assertThat(event.getLevel()).isEqualTo(Level.ERROR));
     }
 
     @Test
@@ -199,7 +247,7 @@ class ArticleAiSummaryWorkerTest {
     }
 
     @Test
-    void 검증_재작성_후에도_실패하면_재시도_대기로_전환한다() {
+    void 짧은_요약_보정이_실패하면_이전_200자_기준으로_생성해_저장한다() {
         ArticleSummarySourceSeed seed = sourceSeed();
         ArticleSummarySource source = source();
         when(articleAiSummaryService.getGenerationSeed(1, "worker")).thenReturn(Optional.of(seed));
@@ -209,10 +257,57 @@ class ArticleAiSummaryWorkerTest {
 
         worker.process(1, "worker");
 
-        verify(articleSummaryAiClient, times(2)).summarize(any(ArticleSummaryPrompt.class));
-        verify(articleAiSummaryService).completeFailure(eq(1), eq("worker"), contains("200자"));
+        ArgumentCaptor<ArticleSummaryPrompt> prompts = ArgumentCaptor.forClass(ArticleSummaryPrompt.class);
+        verify(articleSummaryAiClient, times(3)).summarize(prompts.capture());
+        assertThat(prompts.getAllValues()).extracting(ArticleSummaryPrompt::maxTextLength)
+            .containsExactly(100, 100, 200);
+        assertThat(prompts.getValue().maxItems()).isEqualTo(3);
+        assertThat(prompts.getValue().systemMessage()).contains("50~140자", "최대 200자").doesNotContain("최대 100자");
+        verify(articleAiSummaryService).completeSuccess(eq(1), eq("worker"), eq(source),
+            eq(List.of("✅ " + "가".repeat(101))));
+        verify(articleAiSummaryService, never()).completeFailure(any(), any(), any());
         verify(articleAiSummaryService, never()).skip(any(), any(), any());
-        verify(articleAiSummaryService, never()).completeSuccess(any(), any(), any(), any());
+    }
+
+    @Test
+    void 최초_요약_호출이_일시_실패해도_이전_기준으로_한_번_생성해_저장한다() {
+        ArticleSummarySourceSeed seed = sourceSeed();
+        ArticleSummarySource source = source();
+        when(articleAiSummaryService.getGenerationSeed(1, "worker")).thenReturn(Optional.of(seed));
+        when(sourceReader.read(seed)).thenReturn(source);
+        when(articleSummaryAiClient.summarize(any(ArticleSummaryPrompt.class)))
+            .thenThrow(new ArticleSummaryExternalApiException("timeout", true, null))
+            .thenReturn(refinedResult());
+
+        worker.process(1, "worker");
+
+        ArgumentCaptor<ArticleSummaryPrompt> prompts = ArgumentCaptor.forClass(ArticleSummaryPrompt.class);
+        verify(articleSummaryAiClient, times(2)).summarize(prompts.capture());
+        assertThat(prompts.getAllValues()).extracting(ArticleSummaryPrompt::maxTextLength)
+            .containsExactly(100, 200);
+        verify(articleAiSummaryService).completeSuccess(eq(1), eq("worker"), eq(source),
+            eq(List.of("📅 신청 기간: 5월 20일까지", "🎯 대상: 재학생", "💰 혜택: 50만원 지급")));
+        verify(articleAiSummaryService, never()).completeFailure(any(), any(), any(), any());
+    }
+
+    @Test
+    void 보정과_이전_기준_생성이_모두_실패해도_기존_정상_항목은_저장한다() {
+        ArticleSummarySourceSeed seed = sourceSeed();
+        ArticleSummarySource source = source();
+        when(articleAiSummaryService.getGenerationSeed(1, "worker")).thenReturn(Optional.of(seed));
+        when(sourceReader.read(seed)).thenReturn(source);
+        when(articleSummaryAiClient.summarize(any(ArticleSummaryPrompt.class)))
+            .thenReturn(partiallyInvalidResult())
+            .thenThrow(new ArticleSummaryExternalApiException("correction timeout", true, null))
+            .thenThrow(new ArticleSummaryExternalApiException("fallback timeout", true, null));
+
+        worker.process(1, "worker");
+
+        verify(articleSummaryAiClient, times(3)).summarize(any(ArticleSummaryPrompt.class));
+        verify(articleAiSummaryService).completeSuccess(eq(1), eq("worker"), eq(source),
+            eq(List.of("🎯 대상: 재학생", "💰 혜택: 50만원 지급")));
+        verify(articleAiSummaryService, never()).completeFailure(any(), any(), any(), any());
+        verify(articleAiSummaryService, never()).completeFailure(any(), any(), any());
     }
 
     @Test
@@ -277,13 +372,14 @@ class ArticleAiSummaryWorkerTest {
 
         worker.process(1, "worker");
 
+        verify(articleSummaryAiClient, times(1)).summarize(any(ArticleSummaryPrompt.class));
         verify(articleAiSummaryService).completeFailure(eq(1), eq("worker"), eq("rate limited"), eq(retryAfter));
         verify(articleAiSummaryService, never()).skip(any(), any(), any());
         verify(articleAiSummaryService, never()).completeSuccess(any(), any(), any(), any());
     }
 
     @Test
-    void 재시도_불가능한_외부_API_오류는_즉시_재시도_종료_상태로_처리한다() {
+    void 재시도_불가능한_외부_API_오류는_현재_재시도_주기를_중단한다() {
         ArticleSummarySourceSeed seed = sourceSeed();
         ArticleSummarySource source = source();
         when(articleAiSummaryService.getGenerationSeed(1, "worker")).thenReturn(Optional.of(seed));
@@ -293,6 +389,7 @@ class ArticleAiSummaryWorkerTest {
 
         worker.process(1, "worker");
 
+        verify(articleSummaryAiClient, times(1)).summarize(any(ArticleSummaryPrompt.class));
         verify(articleAiSummaryService).completeFailureWithoutRetry(eq(1), eq("worker"), eq("bad request"));
         verify(articleAiSummaryService, never()).skip(any(), any(), any());
         verify(articleAiSummaryService, never()).completeSuccess(any(), any(), any(), any());
@@ -358,7 +455,25 @@ class ArticleAiSummaryWorkerTest {
 
     private ArticleSummaryResult tooLongResult() {
         return new ArticleSummaryResult(List.of(
+            new ArticleSummaryItem(ArticleSummaryIcon.DEFAULT, "가".repeat(101))
+        ));
+    }
+
+    private ArticleSummaryResult over200Result() {
+        return new ArticleSummaryResult(List.of(
             new ArticleSummaryItem(ArticleSummaryIcon.DEFAULT, "가".repeat(201))
         ));
+    }
+
+    private ListAppender<ILoggingEvent> captureWorkerLogs() {
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        ((Logger)LoggerFactory.getLogger(ArticleAiSummaryWorker.class)).addAppender(logs);
+        return logs;
+    }
+
+    private void releaseWorkerLogs(ListAppender<ILoggingEvent> logs) {
+        ((Logger)LoggerFactory.getLogger(ArticleAiSummaryWorker.class)).detachAppender(logs);
+        logs.stop();
     }
 }
