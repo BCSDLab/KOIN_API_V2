@@ -69,7 +69,7 @@ class ConnectInterceptorRejectLogTest {
     }
 
     @Test
-    void 다른_사용자의_채팅_목록_구독이_거부되면_명령과_목적지와_거부_지점을_WARN으로_남긴다() {
+    void 다른_사용자의_채팅_목록_구독이_거부되면_명령과_거부_지점을_WARN으로_남긴다() {
         connect();
         StompHeaderAccessor headers = headers(StompCommand.SUBSCRIBE);
         headers.setSubscriptionId("sub");
@@ -80,9 +80,26 @@ class ConnectInterceptorRejectLogTest {
         assertThat(appender.list).singleElement().satisfies(event -> {
             assertThat(event.getLevel()).isEqualTo(Level.WARN);
             assertThat(event.getFormattedMessage())
-                .contains("session=session", "command=SUBSCRIBE", "destination=/topic/chatroom/list/8",
-                    "error=AuthenticationException", "ChatSocketSessionRegistry.validateDestination");
+                .contains("session=session", "command=SUBSCRIBE", "error=AuthenticationException",
+                    "ChatSocketSessionRegistry.validateDestination")
+                .doesNotContain("destination=", "/topic/chatroom/list/8");
         });
+    }
+
+    @Test
+    void 잘못된_목적지의_입력값을_거부_로그에_남기지_않는다() {
+        String destination = "/invalid/private-marker";
+        connect();
+        StompHeaderAccessor headers = headers(StompCommand.SUBSCRIBE);
+        headers.setSubscriptionId("sub");
+        headers.setDestination(destination);
+
+        assertThatThrownBy(() -> inbound.preSend(message(headers), null)).isInstanceOf(RuntimeException.class);
+
+        assertThat(appender.list).singleElement().satisfies(event ->
+            assertThat(event.getFormattedMessage())
+                .contains("command=SUBSCRIBE", "error=AuthenticationException")
+                .doesNotContain("destination=", "private-marker"));
     }
 
     @Test
