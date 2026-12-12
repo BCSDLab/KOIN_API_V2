@@ -105,7 +105,11 @@ public interface AdminLandApi {
             @ApiResponse(responseCode = "404", content = @Content(schema = @Schema(hidden = true))),
         }
     )
-    @Operation(summary = "복덕방 수정", description = "방이름·주소·위도·경도 필수. 방 종류·크기·전화번호·사진은 보낸 값으로 바뀌고(null·빈 리스트면 비움), 설명·층수·가격·옵션은 null이면 기존 값을 유지합니다.")
+    @Operation(
+        summary = "복덕방 수정",
+        description = "방이름·주소·위도·경도 필수. 방 종류·크기·전화번호·사진은 null·빈 리스트면 비웁니다. "
+            + "월세·전세 가능 여부는 null이면 기존 값을 유지합니다. 설명·층수·가격·옵션은 수정하지 않습니다."
+    )
     @SecurityRequirement(name = "Jwt Authentication")
     @PutMapping("/admin/lands/{id}")
     @AdminActivityLogging(domain = LANDS, domainIdParam = "id")
