@@ -72,6 +72,7 @@ public class OrderableShopOpenStatusEvaluator {
      * OrderableShopOpenStatus.PREPARING: shop_opens 테이블 의 가게 영업 스케줄에 의하면 현재 시간은 가게의 영업 시간에 포함 되지만
      *                                    사장님이 영업 중 상태를 설정하지 않음.
      * OrderableShopOpenStatus.CLOSED: 사장님이 영업 중 상태를 설정 하지 않았으며, 가게의 원래 영업 시간에도 포함 되지 않는 시간
+     *                                 (오늘 요일의 영업 스케줄이 없는 경우 포함)
      */
     public OrderableShopOpenStatus determineOpenStatus(
         OrderableShopOpenInfo shopOpenInfo,
@@ -81,6 +82,11 @@ public class OrderableShopOpenStatusEvaluator {
     ) {
         if (shopIsOpen) {
             return OrderableShopOpenStatus.OPERATING;
+        }
+
+        // shop_opens에 오늘 요일 행이 없는 상점이 있다. 주문 서비스 전환은 영업시간 존재를 검증하지 않는다.
+        if (shopOpenInfo == null) {
+            return OrderableShopOpenStatus.CLOSED;
         }
 
         if (shopOpenInfo.isScheduledToOpenAt(currentDayOfWeek, currentTime)) {

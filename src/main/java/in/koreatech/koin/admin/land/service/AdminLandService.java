@@ -64,30 +64,6 @@ public class AdminLandService {
             request.imageUrls(),
             request.address()
         );
-        land.updateListingInfoIfPresent(
-            request.description(),
-            request.floor(),
-            request.deposit(),
-            request.monthlyFee(),
-            request.charterFee(),
-            request.managementFee(),
-            request.optRefrigerator(),
-            request.optCloset(),
-            request.optTv(),
-            request.optMicrowave(),
-            request.optGasRange(),
-            request.optInduction(),
-            request.optWaterPurifier(),
-            request.optAirConditioner(),
-            request.optWasher(),
-            request.optBed(),
-            request.optDesk(),
-            request.optShoeCloset(),
-            request.optElectronicDoorLocks(),
-            request.optBidet(),
-            request.optVeranda(),
-            request.optElevator()
-        );
         land.updateRentTypeAvailabilityIfPresent(request.isMonthlyAvailable(), request.isCharterAvailable());
     }
 

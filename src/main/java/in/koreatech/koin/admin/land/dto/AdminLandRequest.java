@@ -14,7 +14,6 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
-import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 
 @JsonNaming(SnakeCaseStrategy.class)
@@ -59,78 +58,6 @@ public record AdminLandRequest(
     @Size(max = 65535, message = "주소의 최대 길이는 65535자입니다.")
     String address,
 
-    @Schema(description = "설명 - 최대 65535자, 수정 시 null이면 기존 값 유지", example = "1년 계약시 20만원 할인")
-    @Size(max = 65535, message = "설명의 최대 길이는 65535자입니다.")
-    String description,
-
-    @Schema(description = "층수 - 음수 불가능, 수정 시 null이면 기존 값 유지", example = "4")
-    @PositiveOrZero(message = "층수는 0 이상이어야합니다.")
-    Integer floor,
-
-    @Schema(description = "보증금 - 최대 255자, 수정 시 null이면 기존 값 유지", example = "30")
-    @Size(max = 255, message = "보증금의 최대 길이는 255자입니다.")
-    String deposit,
-
-    @Schema(description = "월세 - 최대 255자, 수정 시 null이면 기존 값 유지", example = "200만원 (6개월)")
-    @Size(max = 255, message = "월세의 최대 길이는 255자입니다.")
-    String monthlyFee,
-
-    @Schema(description = "전세 - 최대 20자, 수정 시 null이면 기존 값 유지", example = "3500")
-    @Size(max = 20, message = "전세의 최대 길이는 20자입니다.")
-    String charterFee,
-
-    @Schema(description = "관리비 - 최대 255자, 수정 시 null이면 기존 값 유지", example = "21(1인 기준)")
-    @Size(max = 255, message = "관리비의 최대 길이는 255자입니다.")
-    String managementFee,
-
-    @Schema(description = "냉장고 보유 여부 - 등록 시 null이면 false, 수정 시 null이면 기존 값 유지", example = "true")
-    Boolean optRefrigerator,
-
-    @Schema(description = "옷장 보유 여부 - 등록 시 null이면 false, 수정 시 null이면 기존 값 유지", example = "true")
-    Boolean optCloset,
-
-    @Schema(description = "tv 보유 여부 - 등록 시 null이면 false, 수정 시 null이면 기존 값 유지", example = "true")
-    Boolean optTv,
-
-    @Schema(description = "전자레인지 보유 여부 - 등록 시 null이면 false, 수정 시 null이면 기존 값 유지", example = "true")
-    Boolean optMicrowave,
-
-    @Schema(description = "가스레인지 보유 여부 - 등록 시 null이면 false, 수정 시 null이면 기존 값 유지", example = "false")
-    Boolean optGasRange,
-
-    @Schema(description = "인덕션 보유 여부 - 등록 시 null이면 false, 수정 시 null이면 기존 값 유지", example = "true")
-    Boolean optInduction,
-
-    @Schema(description = "정수기 보유 여부 - 등록 시 null이면 false, 수정 시 null이면 기존 값 유지", example = "true")
-    Boolean optWaterPurifier,
-
-    @Schema(description = "에어컨 보유 여부 - 등록 시 null이면 false, 수정 시 null이면 기존 값 유지", example = "true")
-    Boolean optAirConditioner,
-
-    @Schema(description = "샤워기 보유 여부 - 등록 시 null이면 false, 수정 시 null이면 기존 값 유지", example = "true")
-    Boolean optWasher,
-
-    @Schema(description = "침대 보유 여부 - 등록 시 null이면 false, 수정 시 null이면 기존 값 유지", example = "false")
-    Boolean optBed,
-
-    @Schema(description = "책상 보유 여부 - 등록 시 null이면 false, 수정 시 null이면 기존 값 유지", example = "true")
-    Boolean optDesk,
-
-    @Schema(description = "신발장 보유 여부 - 등록 시 null이면 false, 수정 시 null이면 기존 값 유지", example = "true")
-    Boolean optShoeCloset,
-
-    @Schema(description = "전자 도어락 보유 여부 - 등록 시 null이면 false, 수정 시 null이면 기존 값 유지", example = "true")
-    Boolean optElectronicDoorLocks,
-
-    @Schema(description = "비데 보유 여부 - 등록 시 null이면 false, 수정 시 null이면 기존 값 유지", example = "false")
-    Boolean optBidet,
-
-    @Schema(description = "베란다 보유 여부 - 등록 시 null이면 false, 수정 시 null이면 기존 값 유지", example = "false")
-    Boolean optVeranda,
-
-    @Schema(description = "엘리베이터 보유 여부 - 등록 시 null이면 false, 수정 시 null이면 기존 값 유지", example = "true")
-    Boolean optElevator,
-
     @Schema(description = "월세 매물 여부 - 학생 목록의 월세 배지, 등록 시 null이면 false, 수정 시 null이면 기존 값 유지", example = "true")
     Boolean isMonthlyAvailable,
 
@@ -148,28 +75,6 @@ public record AdminLandRequest(
             .phone(phone)
             .imageUrls(imageUrls)
             .address(address)
-            .description(description)
-            .floor(floor)
-            .deposit(deposit)
-            .monthlyFee(monthlyFee)
-            .charterFee(charterFee)
-            .managementFee(managementFee)
-            .optRefrigerator(Boolean.TRUE.equals(optRefrigerator))
-            .optCloset(Boolean.TRUE.equals(optCloset))
-            .optTv(Boolean.TRUE.equals(optTv))
-            .optMicrowave(Boolean.TRUE.equals(optMicrowave))
-            .optGasRange(Boolean.TRUE.equals(optGasRange))
-            .optInduction(Boolean.TRUE.equals(optInduction))
-            .optWaterPurifier(Boolean.TRUE.equals(optWaterPurifier))
-            .optAirConditioner(Boolean.TRUE.equals(optAirConditioner))
-            .optWasher(Boolean.TRUE.equals(optWasher))
-            .optBed(Boolean.TRUE.equals(optBed))
-            .optDesk(Boolean.TRUE.equals(optDesk))
-            .optShoeCloset(Boolean.TRUE.equals(optShoeCloset))
-            .optElectronicDoorLocks(Boolean.TRUE.equals(optElectronicDoorLocks))
-            .optBidet(Boolean.TRUE.equals(optBidet))
-            .optVeranda(Boolean.TRUE.equals(optVeranda))
-            .optElevator(Boolean.TRUE.equals(optElevator))
             .isMonthlyAvailable(Boolean.TRUE.equals(isMonthlyAvailable))
             .isCharterAvailable(Boolean.TRUE.equals(isCharterAvailable))
             .build();
