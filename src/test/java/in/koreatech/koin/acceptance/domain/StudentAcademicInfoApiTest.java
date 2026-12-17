@@ -1,6 +1,10 @@
 package in.koreatech.koin.acceptance.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.reset;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -15,6 +19,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.TransactionTimedOutException;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -78,6 +83,67 @@ class StudentAcademicInfoApiTest extends AcceptanceTest {
     @AfterEach
     void cleanup() {
         clear();
+    }
+
+    @Test
+    void 졸업요건_동의가_타임아웃되면_재시도로_초기화하고_이후_요청은_기존_자료를_보존한다() throws Exception {
+        int userId = student.getId();
+        transactionTemplate.executeWithoutResult(transaction -> {
+            CourseType courseType = CourseType.builder().name("전공필수").build();
+            entityManager.persist(courseType);
+            entityManager.persist(StandardGraduationRequirements.builder()
+                .year("2019").major(major).courseType(courseType).requiredGrades(42).build());
+        });
+
+        // 계산 행을 저장한 뒤 초기화 표시를 저장하는 시점에 타임아웃을 주입한다.
+        doThrow(new TransactionTimedOutException("졸업요건 초기화 트랜잭션 만료"))
+            .when(detectionRepository).save(any(DetectGraduationCalculation.class));
+
+        try {
+            agreeToGraduationCalculation().andExpect(status().isInternalServerError());
+        } finally {
+            reset(detectionRepository);
+        }
+
+        transactionTemplate.executeWithoutResult(transaction -> {
+            assertThat(calculationRepository.findAllByUserId(userId)).isEmpty();
+            assertThat(detectionRepository.findByUserId(userId)).isEmpty();
+        });
+
+        agreeToGraduationCalculation().andExpect(status().isOk());
+        Integer calculationId = transactionTemplate.execute(transaction -> {
+            List<StudentCourseCalculation> calculations = calculationRepository.findAllByUserId(userId);
+            assertThat(calculations).hasSize(1);
+            assertThat(detectionRepository.findByUserId(userId)).isPresent();
+            return calculations.get(0).getId();
+        });
+
+        agreeToGraduationCalculation().andExpect(status().isOk());
+        transactionTemplate.executeWithoutResult(transaction -> {
+            assertThat(calculationRepository.findAllByUserId(userId))
+                .extracting(StudentCourseCalculation::getId).containsExactly(calculationId);
+            assertThat(detectionRepository.findByUserId(userId)).isPresent();
+        });
+    }
+
+    @Test
+    void 초기화_표시_없이_계산_행만_있으면_동의를_거절하고_기존_자료를_보존한다() throws Exception {
+        StudentCourseCalculation previous = createPreviousCalculation(false);
+
+        agreeToGraduationCalculation().andExpect(status().isConflict());
+
+        int userId = student.getId();
+        transactionTemplate.executeWithoutResult(transaction -> {
+            assertThat(calculationRepository.findAllByUserId(userId)).singleElement().satisfies(calculation -> {
+                assertThat(calculation.getId()).isEqualTo(previous.getId());
+                assertThat(calculation.getCompletedGrades()).isEqualTo(12);
+            });
+            assertThat(detectionRepository.findByUserId(userId)).isEmpty();
+        });
+    }
+
+    private ResultActions agreeToGraduationCalculation() throws Exception {
+        return mockMvc.perform(post("/graduation/agree").header("Authorization", "Bearer " + token));
     }
 
     @ParameterizedTest
@@ -223,6 +289,10 @@ class StudentAcademicInfoApiTest extends AcceptanceTest {
     }
 
     private StudentCourseCalculation createPreviousCalculation() {
+        return createPreviousCalculation(true);
+    }
+
+    private StudentCourseCalculation createPreviousCalculation(boolean initialized) {
         return transactionTemplate.execute(transaction -> {
             CourseType courseType = CourseType.builder().name("전공필수").build();
             entityManager.persist(courseType);
@@ -232,8 +302,10 @@ class StudentAcademicInfoApiTest extends AcceptanceTest {
             StudentCourseCalculation calculation = StudentCourseCalculation.builder()
                 .user(student.getUser()).standardGraduationRequirements(requirement).completedGrades(12).build();
             entityManager.persist(calculation);
-            entityManager.persist(DetectGraduationCalculation.builder()
-                .user(student.getUser()).isChanged(false).build());
+            if (initialized) {
+                entityManager.persist(DetectGraduationCalculation.builder()
+                    .user(student.getUser()).isChanged(false).build());
+            }
             return calculation;
         });
     }

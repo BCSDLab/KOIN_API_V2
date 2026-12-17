@@ -11,5 +11,7 @@ public interface DetectGraduationCalculationRepository extends Repository<Detect
     void save(DetectGraduationCalculation detectGraduationCalculation);
 
     Optional<DetectGraduationCalculation> findByUserId(Integer userId);
+
+    boolean existsByUserId(Integer userId);
 }
 

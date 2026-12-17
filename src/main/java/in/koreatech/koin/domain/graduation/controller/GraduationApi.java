@@ -31,10 +31,11 @@ public interface GraduationApi {
             @ApiResponse(responseCode = "200"),
             @ApiResponse(responseCode = "401", content = @Content(schema = @Schema(hidden = true))),
             @ApiResponse(responseCode = "403", content = @Content(schema = @Schema(hidden = true))),
-            @ApiResponse(responseCode = "404", content = @Content(schema = @Schema(hidden = true)))
+            @ApiResponse(responseCode = "404", content = @Content(schema = @Schema(hidden = true))),
+            @ApiResponse(responseCode = "409", description = "계산 자료는 있지만 초기화 표시가 없음")
         }
     )
-    @Operation(summary = "졸업학점 계산 동의")
+    @Operation(summary = "졸업학점 계산 동의", description = "이미 초기화된 경우 데이터를 변경하지 않고 성공으로 응답합니다.")
     @SecurityRequirement(name = "Jwt Authentication")
     @PostMapping("/graduation/agree")
     ResponseEntity<Void> createStudentCourseCalculation(
