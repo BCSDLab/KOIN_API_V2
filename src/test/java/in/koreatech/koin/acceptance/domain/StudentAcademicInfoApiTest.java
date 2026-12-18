@@ -7,6 +7,7 @@ import static org.mockito.Mockito.reset;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
@@ -130,7 +131,9 @@ class StudentAcademicInfoApiTest extends AcceptanceTest {
     void 초기화_표시_없이_계산_행만_있으면_동의를_거절하고_기존_자료를_보존한다() throws Exception {
         StudentCourseCalculation previous = createPreviousCalculation(false);
 
-        agreeToGraduationCalculation().andExpect(status().isConflict());
+        agreeToGraduationCalculation()
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("GRADUATION_INITIALIZATION_CONFLICT"));
 
         int userId = student.getId();
         transactionTemplate.executeWithoutResult(transaction -> {
