@@ -9,6 +9,8 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public enum ApiResponseCode {
 
+    GRADUATION_INITIALIZATION_CONFLICT(HttpStatus.CONFLICT, "졸업요건 계산 자료와 초기화 상태가 일치하지 않습니다."),
+
     UNSUPPORTED_LANGUAGE(HttpStatus.BAD_REQUEST, "지원하지 않는 언어입니다."),
     SOURCE_CHANGED(HttpStatus.CONFLICT, "원문이 변경되었습니다. 원문을 다시 조회해 주세요."),
     TRANSLATION_NOT_FOUND(HttpStatus.NOT_FOUND, "번역 결과를 찾을 수 없습니다."),
