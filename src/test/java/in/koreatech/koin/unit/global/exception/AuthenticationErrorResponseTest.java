@@ -40,11 +40,50 @@ class AuthenticationErrorResponseTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"text/html", "application/json;q=0", "invalid"})
+    @ValueSource(strings = {
+        "text/html",
+        "application/json;q=0",
+        "invalid",
+        "application/json;charset=ISO-8859-1",
+        "application/json;Charset=ISO-8859-1",
+        "application/json;Charset=invalid-charset",
+        "application/*;q=0, */*;q=1",
+        "application/json;q=0, */*;q=1",
+        "application/json;Q=0, */*;q=1",
+        "application/json;Q=invalid, */*;q=1",
+        "application/json;charset=UTF-8;q=0, */*;q=1",
+        "application/json;profile=\"v1\";q=0, application/*;profile=v1;q=1"
+    })
     void JSON을_받을_수_없는_미인증_요청에는_본문_없이_401을_반환한다(String accept) throws Exception {
         mockMvc.perform(get("/admin/version/shuttle_bus_timetable").accept(accept))
             .andExpect(status().isUnauthorized())
             .andExpect(content().string(""));
+        verifyNoInteractions(adminVersionService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "*/*",
+        "application/json;Charset=UTF-8",
+        "application/*;q=0, application/json;q=1",
+        "application/json;charset=ISO-8859-1, application/json;q=0.5"
+    })
+    void 허용된_JSON_형식이_있으면_인증_오류_본문을_반환한다(String accept) throws Exception {
+        mockMvc.perform(get("/admin/version/shuttle_bus_timetable").accept(accept))
+            .andExpect(status().isUnauthorized())
+            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+            .andExpect(jsonPath("$.code").value("UNAUTHORIZED_USER"));
+        verifyNoInteractions(adminVersionService);
+    }
+
+    @Test
+    void 명시적으로_허용한_벤더_JSON을_반환한다() throws Exception {
+        MediaType vendorJson = MediaType.parseMediaType("application/vnd.koin+json");
+        mockMvc.perform(get("/admin/version/shuttle_bus_timetable")
+                .accept(MediaType.parseMediaType("application/json;q=0"), vendorJson))
+            .andExpect(status().isUnauthorized())
+            .andExpect(content().contentType(vendorJson))
+            .andExpect(jsonPath("$.code").value("UNAUTHORIZED_USER"));
         verifyNoInteractions(adminVersionService);
     }
 }
