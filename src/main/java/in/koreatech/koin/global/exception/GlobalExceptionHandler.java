@@ -14,7 +14,6 @@ import java.util.Set;
 import java.util.UUID;
 
 import org.apache.catalina.connector.ClientAbortException;
-import org.apache.tomcat.util.http.parser.HttpParser;
 import org.springframework.beans.TypeMismatchException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
@@ -66,55 +65,62 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     // 커스텀 예외
 
     @ExceptionHandler(CustomException.class)
+    @Nullable
     public ResponseEntity<Object> handleCustomException(
-        HttpServletRequest request,
+        ServletWebRequest webRequest,
         CustomException e
     ) {
-        return buildErrorResponse(request, e.getErrorCode(), e.getFullMessage());
+        return buildErrorResponse(webRequest, e.getErrorCode(), e.getFullMessage());
     }
 
     @ExceptionHandler(TossPaymentException.class)
+    @Nullable
     public ResponseEntity<Object> handleTossPaymentException(
-        HttpServletRequest request,
+        ServletWebRequest webRequest,
         TossPaymentException e
     ) {
-        return buildErrorResponse(request, e.getTossPaymentErrorCode(), e.getFullMessage());
+        return buildErrorResponse(webRequest, e.getTossPaymentErrorCode(), e.getFullMessage());
     }
 
     // 표준 예외 및 정의되어 있는 예외
 
     @ExceptionHandler(IllegalArgumentException.class)
+    @Nullable
     public ResponseEntity<Object> handleIllegalArgumentException(
-        HttpServletRequest request,
+        ServletWebRequest webRequest,
         IllegalArgumentException e
     ) {
-        return buildErrorResponse(request, ApiResponseCode.ILLEGAL_ARGUMENT, e.getMessage());
+        return buildErrorResponse(webRequest, ApiResponseCode.ILLEGAL_ARGUMENT, e.getMessage());
     }
 
     @ExceptionHandler(IllegalStateException.class)
+    @Nullable
     public ResponseEntity<Object> handleIllegalStateException(
-        HttpServletRequest request,
+        ServletWebRequest webRequest,
         IllegalStateException e
     ) {
-        return buildErrorResponse(request, ApiResponseCode.ILLEGAL_STATE, e.getMessage());
+        return buildErrorResponse(webRequest, ApiResponseCode.ILLEGAL_STATE, e.getMessage());
     }
 
     @ExceptionHandler(DateTimeException.class)
+    @Nullable
     public ResponseEntity<Object> handleDateTimeParseException(
-        HttpServletRequest request,
+        ServletWebRequest webRequest,
         DateTimeException e
     ) {
-        return buildErrorResponse(request, ApiResponseCode.INVALID_DATE_TIME, e.getMessage());
+        return buildErrorResponse(webRequest, ApiResponseCode.INVALID_DATE_TIME, e.getMessage());
     }
 
     @Override
+    @Nullable
     protected ResponseEntity<Object> handleMethodArgumentNotValid(
         MethodArgumentNotValidException ex,
         HttpHeaders headers,
         HttpStatusCode statusCode,
         WebRequest webRequest
     ) {
-        HttpServletRequest request = ((ServletWebRequest)webRequest).getRequest();
+        ServletWebRequest servletWebRequest = (ServletWebRequest)webRequest;
+        HttpServletRequest request = servletWebRequest.getRequest();
         ApiResponseCode errorCode = ApiResponseCode.INVALID_REQUEST_BODY;
         String errorTraceId = UUID.randomUUID().toString();
 
@@ -130,82 +136,89 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             errorTraceId,
             fieldErrors
         );
-        return ResponseEntity.status(errorCode.getHttpStatus()).body(body);
+        return negotiateErrorResponse(servletWebRequest, body, headers);
     }
 
     @Override
+    @Nullable
     protected ResponseEntity<Object> handleHttpMessageNotReadable(
         HttpMessageNotReadableException e,
         HttpHeaders headers,
         HttpStatusCode status,
         WebRequest webRequest
     ) {
-        HttpServletRequest request = ((ServletWebRequest)webRequest).getRequest();
         if (e.getMostSpecificCause() instanceof CustomException ce) {
-            return handleCustomException(request, ce);
+            return buildErrorResponse((ServletWebRequest)webRequest, ce.getErrorCode(), ce.getFullMessage(), headers);
         }
-        return buildErrorResponse(request, ApiResponseCode.NOT_READABLE_HTTP_MESSAGE, e.getMessage());
+        return buildErrorResponse((ServletWebRequest)webRequest, ApiResponseCode.NOT_READABLE_HTTP_MESSAGE,
+            e.getMessage(), headers);
     }
 
     @Override
+    @Nullable
     protected ResponseEntity<Object> handleTypeMismatch(
         TypeMismatchException e,
         HttpHeaders headers,
         HttpStatusCode status,
         WebRequest webRequest
     ) {
-        HttpServletRequest request = ((ServletWebRequest)webRequest).getRequest();
-        return buildErrorResponse(request, ApiResponseCode.ILLEGAL_ARGUMENT, e.getMessage());
+        return buildErrorResponse((ServletWebRequest)webRequest, ApiResponseCode.ILLEGAL_ARGUMENT, e.getMessage(), headers);
     }
 
     @ExceptionHandler(UnsupportedOperationException.class)
+    @Nullable
     public ResponseEntity<Object> handleUnsupportedOperationException(
-        HttpServletRequest request,
+        ServletWebRequest webRequest,
         UnsupportedOperationException e
     ) {
-        return buildErrorResponse(request, ApiResponseCode.UNSUPPORTED_OPERATION, e.getMessage());
+        return buildErrorResponse(webRequest, ApiResponseCode.UNSUPPORTED_OPERATION, e.getMessage());
     }
 
     @ExceptionHandler(ClientAbortException.class)
+    @Nullable
     public ResponseEntity<Object> handleClientAbortException(
-        HttpServletRequest request,
+        ServletWebRequest webRequest,
         ClientAbortException e
     ) {
-        return buildErrorResponse(request, ApiResponseCode.CLIENT_ABORTED, e.getMessage());
+        return buildErrorResponse(webRequest, ApiResponseCode.CLIENT_ABORTED, e.getMessage());
     }
 
     @Override
+    @Nullable
     public ResponseEntity<Object> handleNoHandlerFoundException(
         NoHandlerFoundException e,
         HttpHeaders headers,
         HttpStatusCode status,
         WebRequest webRequest
     ) {
-        HttpServletRequest request = ((ServletWebRequest)webRequest).getRequest();
-        return buildErrorResponse(request, ApiResponseCode.NO_HANDLER_FOUND, e.getMessage());
+        return buildErrorResponse((ServletWebRequest)webRequest, ApiResponseCode.NO_HANDLER_FOUND, e.getMessage(), headers);
     }
 
     @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
+    @Nullable
     public ResponseEntity<Object> handleOptimisticLockException(
-        HttpServletRequest request,
+        ServletWebRequest webRequest,
         ObjectOptimisticLockingFailureException e
     ) {
-        return buildErrorResponse(request, ApiResponseCode.OPTIMISTIC_LOCKING_FAILURE, e.getMessage());
+        return buildErrorResponse(webRequest, ApiResponseCode.OPTIMISTIC_LOCKING_FAILURE, e.getMessage());
     }
 
     @ExceptionHandler(PessimisticLockingFailureException.class)
+    @Nullable
     public ResponseEntity<Object> handlePessimisticLockException(
-        HttpServletRequest request,
+        ServletWebRequest webRequest,
         PessimisticLockingFailureException e
     ) {
-        return buildErrorResponse(request, ApiResponseCode.OPTIMISTIC_LOCKING_FAILURE, e.getMessage());
+        return buildErrorResponse(webRequest, ApiResponseCode.OPTIMISTIC_LOCKING_FAILURE, e.getMessage());
     }
 
     @ExceptionHandler(Exception.class)
+    @Nullable
     public ResponseEntity<Object> handleException(
-        HttpServletRequest request,
+        ServletWebRequest webRequest,
         Exception e
     ) {
+        HttpServletRequest request = webRequest.getRequest();
         String errorMessage = isWebAuthRequest(request) ? "[REDACTED]" : e.getMessage();
         String errorFile = e.getStackTrace()[0].getFileName();
         int errorLine = e.getStackTrace()[0].getLineNumber();
@@ -221,11 +234,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             서버에서 에러가 발생했습니다. uri: {} {}
             {}
             """, request.getMethod(), request.getRequestURI(), detail);
-        return buildErrorResponse(request, ApiResponseCode.INTERNAL_SERVER_ERROR, e.getMessage());
+        return buildErrorResponse(webRequest, ApiResponseCode.INTERNAL_SERVER_ERROR, e.getMessage());
     }
 
     // 예외 메시지 구성 로직
     @Override
+    @Nullable
     protected ResponseEntity<Object> handleExceptionInternal(
         Exception e,
         @Nullable Object body,
@@ -233,8 +247,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         HttpStatusCode statusCode,
         WebRequest webRequest
     ) {
-        HttpServletRequest request = ((ServletWebRequest)webRequest).getRequest();
-        return buildErrorResponse(request, HttpStatus.valueOf(statusCode.value()), e.getMessage());
+        return buildErrorResponse((ServletWebRequest)webRequest, statusCode, e.getMessage(), headers);
     }
 
     private void requestLogging(
@@ -252,11 +265,23 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         log.debug("Body: {}", getRequestBody(request));
     }
 
+    @Nullable
     private ResponseEntity<Object> buildErrorResponse(
-        HttpServletRequest request,
+        ServletWebRequest webRequest,
         ApiResponseCode errorCode,
         String errorMessage
     ) {
+        return buildErrorResponse(webRequest, errorCode, errorMessage, HttpHeaders.EMPTY);
+    }
+
+    @Nullable
+    private ResponseEntity<Object> buildErrorResponse(
+        ServletWebRequest webRequest,
+        ApiResponseCode errorCode,
+        String errorMessage,
+        HttpHeaders headers
+    ) {
+        HttpServletRequest request = webRequest.getRequest();
         String errorTraceId = UUID.randomUUID().toString();
         requestLogging(request, errorCode.getHttpStatus().value(), errorMessage, errorTraceId);
 
@@ -266,14 +291,16 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             ErrorMessageCatalog.message(request, errorCode),
             errorTraceId
         );
-        return ResponseEntity.status(response.status()).body(response);
+        return negotiateErrorResponse(webRequest, response, headers);
     }
 
+    @Nullable
     private ResponseEntity<Object> buildErrorResponse(
-        HttpServletRequest request,
+        ServletWebRequest webRequest,
         TossPaymentErrorCode errorCode,
         String errorMessage
     ) {
+        HttpServletRequest request = webRequest.getRequest();
         String errorTraceId = UUID.randomUUID().toString();
         requestLogging(request, errorCode.getHttpStatus().value(), errorMessage, errorTraceId);
 
@@ -283,7 +310,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             ErrorMessageCatalog.fallback(request, errorCode.getHttpStatus().value(), errorCode.getMessage()),
             errorTraceId
         );
-        return ResponseEntity.status(response.status()).body(response);
+        return negotiateErrorResponse(webRequest, response, HttpHeaders.EMPTY);
     }
 
     private Map<String, Object> getHeaders(HttpServletRequest request) {
@@ -363,66 +390,81 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     // Deprecated : 아래 코드부터는 에러코드 작업을 하며 없어질 예정입니다.
     @ExceptionHandler(KoinException.class)
+    @Nullable
     public ResponseEntity<Object> handleIllegalArgumentException(
-        HttpServletRequest request,
+        ServletWebRequest webRequest,
         KoinException e
     ) {
-        return buildErrorResponse(request, HttpStatus.BAD_REQUEST, e.getFullMessage());
+        return buildErrorResponse(webRequest, HttpStatus.BAD_REQUEST, e.getFullMessage());
     }
 
     @ExceptionHandler(KoinIllegalArgumentException.class)
+    @Nullable
     public ResponseEntity<Object> handleIllegalArgumentException(
-        HttpServletRequest request,
+        ServletWebRequest webRequest,
         KoinIllegalArgumentException e
     ) {
-        return buildErrorResponse(request, HttpStatus.BAD_REQUEST, e.getFullMessage());
+        return buildErrorResponse(webRequest, HttpStatus.BAD_REQUEST, e.getFullMessage());
     }
 
     @ExceptionHandler(KoinIllegalStateException.class)
+    @Nullable
     public ResponseEntity<Object> handleIllegalStateException(
-        HttpServletRequest request,
+        ServletWebRequest webRequest,
         KoinIllegalStateException e
     ) {
-        return buildErrorResponse(request, HttpStatus.INTERNAL_SERVER_ERROR, e.getFullMessage());
+        return buildErrorResponse(webRequest, HttpStatus.INTERNAL_SERVER_ERROR, e.getFullMessage());
     }
 
     @ExceptionHandler(AuthorizationException.class)
+    @Nullable
     public ResponseEntity<Object> handleAuthorizationException(
-        HttpServletRequest request,
+        ServletWebRequest webRequest,
         AuthorizationException e
     ) {
-        return buildErrorResponse(request, HttpStatus.FORBIDDEN, e.getFullMessage());
+        return buildErrorResponse(webRequest, HttpStatus.FORBIDDEN, e.getFullMessage());
     }
 
     @ExceptionHandler(AuthenticationException.class)
     @Nullable
     public ResponseEntity<Object> handleAuthenticationException(
-        HttpServletRequest request,
-        HttpServletResponse servletResponse,
+        ServletWebRequest webRequest,
         AuthenticationException e
     ) {
-        ApiResponseCode errorCode = ApiResponseCode.UNAUTHORIZED_USER;
-        MediaType contentType = selectJsonContentType(request);
+        return buildErrorResponse(webRequest, ApiResponseCode.UNAUTHORIZED_USER, e.getFullMessage());
+    }
+
+    @Nullable
+    private ResponseEntity<Object> negotiateErrorResponse(
+        ServletWebRequest webRequest,
+        ErrorResponse body,
+        HttpHeaders headers
+    ) {
+        HttpHeaders responseHeaders = new HttpHeaders();
+        responseHeaders.putAll(headers);
+        // 새 응답 본문에 맞는 콘텐츠 형식과 길이는 응답 변환기가 결정한다.
+        responseHeaders.remove(HttpHeaders.CONTENT_TYPE);
+        responseHeaders.remove(HttpHeaders.CONTENT_LENGTH);
+        MediaType contentType = selectJsonContentType(webRequest);
         if (contentType != null) {
-            ResponseEntity<Object> response = buildErrorResponse(request, errorCode, e.getFullMessage());
-            return ResponseEntity.status(response.getStatusCode())
-                .headers(response.getHeaders())
+            return ResponseEntity.status(body.status())
+                .headers(responseHeaders)
                 .contentType(contentType)
-                .body(response.getBody());
+                .body(body);
         }
 
-        HttpStatus status = errorCode.getHttpStatus();
-        requestLogging(request, status.value(), e.getFullMessage(), UUID.randomUUID().toString());
         // 잘못된 Accept 헤더를 응답 변환기에서 다시 읽지 않도록 상태만 직접 반환한다.
-        servletResponse.setStatus(status.value());
+        HttpServletResponse response = Objects.requireNonNull(webRequest.getResponse());
+        responseHeaders.forEach((name, values) -> values.forEach(value -> response.addHeader(name, value)));
+        response.setStatus(body.status());
         return null;
     }
 
     @Nullable
-    private MediaType selectJsonContentType(HttpServletRequest request) {
+    private MediaType selectJsonContentType(ServletWebRequest webRequest) {
         List<MediaType> acceptedTypes;
         try {
-            acceptedTypes = ACCEPT_HEADER.resolveMediaTypes(new ServletWebRequest(request)).stream()
+            acceptedTypes = ACCEPT_HEADER.resolveMediaTypes(webRequest).stream()
                 .map(this::normalizeParameterNames)
                 .toList();
         } catch (HttpMediaTypeNotAcceptableException | IllegalArgumentException e) {
@@ -488,55 +530,80 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                         Objects.requireNonNullElse(candidate.getCharset(), StandardCharsets.UTF_8));
                 }
                 return Objects.equals(
-                    HttpParser.unquote(parameter.getValue()),
-                    HttpParser.unquote(candidate.getParameter(parameter.getKey())));
+                    unquoteParameter(parameter.getValue()),
+                    unquoteParameter(candidate.getParameter(parameter.getKey())));
             });
     }
 
+    @Nullable
+    private String unquoteParameter(@Nullable String value) {
+        if (value == null || value.length() < 2 || value.charAt(0) != '"'
+            || value.charAt(value.length() - 1) != '"') {
+            return value;
+        }
+
+        StringBuilder result = new StringBuilder(value.length() - 2);
+        for (int i = 1; i < value.length() - 1; i++) {
+            char character = value.charAt(i);
+            if (character == '\\') {
+                if (++i == value.length() - 1) {
+                    return null;
+                }
+                character = value.charAt(i);
+            }
+            result.append(character);
+        }
+        return result.toString();
+    }
+
     @ExceptionHandler(DataNotFoundException.class)
+    @Nullable
     public ResponseEntity<Object> handleDataNotFoundException(
-        HttpServletRequest request,
+        ServletWebRequest webRequest,
         DataNotFoundException e
     ) {
-        return buildErrorResponse(request, HttpStatus.NOT_FOUND, e.getFullMessage());
+        return buildErrorResponse(webRequest, HttpStatus.NOT_FOUND, e.getFullMessage());
     }
 
     @ExceptionHandler(DuplicationException.class)
+    @Nullable
     public ResponseEntity<Object> handleDataNotFoundException(
-        HttpServletRequest request,
+        ServletWebRequest webRequest,
         DuplicationException e
     ) {
-        return buildErrorResponse(request, HttpStatus.CONFLICT, e.getFullMessage());
+        return buildErrorResponse(webRequest, HttpStatus.CONFLICT, e.getFullMessage());
     }
 
     @ExceptionHandler(ExternalServiceException.class)
+    @Nullable
     public ResponseEntity<Object> handleExternalServiceException(
-        HttpServletRequest request,
+        ServletWebRequest webRequest,
         ExternalServiceException e
     ) {
-        return buildErrorResponse(request, HttpStatus.INTERNAL_SERVER_ERROR, e.getFullMessage());
+        return buildErrorResponse(webRequest, HttpStatus.INTERNAL_SERVER_ERROR, e.getFullMessage());
     }
 
+    @Nullable
     private ResponseEntity<Object> buildErrorResponse(
-        HttpServletRequest request,
-        HttpStatus httpStatus,
+        ServletWebRequest webRequest,
+        HttpStatusCode statusCode,
         String errorMessage
     ) {
-        String errorTraceId = UUID.randomUUID().toString();
-        requestLogging(request, httpStatus.value(), errorMessage, errorTraceId);
-        var response = new ErrorResponse(httpStatus.value(), ErrorMessageCatalog.fallback(request, httpStatus.value(), errorMessage), errorTraceId);
-        return ResponseEntity.status(httpStatus).body(response);
+        return buildErrorResponse(webRequest, statusCode, errorMessage, HttpHeaders.EMPTY);
     }
 
-    private ResponseEntity<Object> buildErrorResponseWithErrorCode(
-        HttpServletRequest request,
-        HttpStatus httpStatus,
+    @Nullable
+    private ResponseEntity<Object> buildErrorResponse(
+        ServletWebRequest webRequest,
+        HttpStatusCode statusCode,
         String errorMessage,
-        String errorCode
+        HttpHeaders headers
     ) {
+        HttpServletRequest request = webRequest.getRequest();
         String errorTraceId = UUID.randomUUID().toString();
-        requestLogging(request, httpStatus.value(), errorMessage, errorTraceId);
-        var response = new ErrorResponse(httpStatus.value(), errorCode, ErrorMessageCatalog.message(request, errorCode, httpStatus.value(), errorMessage), errorTraceId);
-        return ResponseEntity.status(httpStatus).body(response);
+        requestLogging(request, statusCode.value(), errorMessage, errorTraceId);
+        var response = new ErrorResponse(statusCode.value(),
+            ErrorMessageCatalog.fallback(request, statusCode.value(), errorMessage), errorTraceId);
+        return negotiateErrorResponse(webRequest, response, headers);
     }
 }

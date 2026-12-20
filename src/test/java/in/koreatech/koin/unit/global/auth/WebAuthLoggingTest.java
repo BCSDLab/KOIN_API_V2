@@ -67,7 +67,8 @@ class WebAuthLoggingTest {
             request.addHeader("X-Koin-Service-Token", "bot-service-secret");
             request.setContent("{\"login_pw\":\"password-secret\"}".getBytes(UTF_8));
 
-            new GlobalExceptionHandler().handleCustomException(new ContentCachingRequestWrapper(request),
+            new GlobalExceptionHandler().handleCustomException(
+                new ServletWebRequest(new ContentCachingRequestWrapper(request), new MockHttpServletResponse()),
                 CustomException.of(ApiResponseCode.FORBIDDEN_WEB_ORIGIN));
 
             String messages = appender.list.stream().map(ILoggingEvent::getFormattedMessage)
