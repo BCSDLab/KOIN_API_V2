@@ -16,11 +16,14 @@ import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.lang.Nullable;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
+import org.springframework.web.accept.HeaderContentNegotiationStrategy;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -51,6 +54,8 @@ import lombok.extern.slf4j.Slf4j;
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     private static final Set<String> SENSITIVE_HEADERS = Set.of("authorization", "cookie", "x-csrf-token", "x-koin-service-token");
+    private static final HeaderContentNegotiationStrategy ACCEPT_HEADER = new HeaderContentNegotiationStrategy();
+    private static final MediaType JSON_SUFFIX = new MediaType("application", "*+json");
 
     // 커스텀 예외
 
@@ -388,7 +393,24 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         HttpServletRequest request,
         AuthenticationException e
     ) {
-        return buildErrorResponse(request, ApiResponseCode.UNAUTHORIZED_USER, e.getFullMessage());
+        ApiResponseCode errorCode = ApiResponseCode.UNAUTHORIZED_USER;
+        if (acceptsJson(request)) {
+            return buildErrorResponse(request, errorCode, e.getFullMessage());
+        }
+
+        HttpStatus status = errorCode.getHttpStatus();
+        requestLogging(request, status.value(), e.getFullMessage(), UUID.randomUUID().toString());
+        return ResponseEntity.status(status).build();
+    }
+
+    private boolean acceptsJson(HttpServletRequest request) {
+        try {
+            return ACCEPT_HEADER.resolveMediaTypes(new ServletWebRequest(request)).stream()
+                .anyMatch(type -> type.getQualityValue() > 0
+                    && (type.isCompatibleWith(MediaType.APPLICATION_JSON) || type.isCompatibleWith(JSON_SUFFIX)));
+        } catch (HttpMediaTypeNotAcceptableException e) {
+            return false;
+        }
     }
 
     @ExceptionHandler(DataNotFoundException.class)
