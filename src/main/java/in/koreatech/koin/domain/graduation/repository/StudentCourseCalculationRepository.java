@@ -14,6 +14,8 @@ public interface StudentCourseCalculationRepository extends Repository<StudentCo
 
     List<StudentCourseCalculation> findAllByUserId(Integer userId);
 
+    boolean existsByUserId(Integer userId);
+
     void delete(StudentCourseCalculation existingCalculation);
 
     void deleteAllByUserId(Integer userId);
