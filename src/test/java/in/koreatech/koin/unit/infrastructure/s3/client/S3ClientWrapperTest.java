@@ -4,11 +4,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
+import java.io.IOException;
+import java.net.InetSocketAddress;
 import java.time.Clock;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import com.sun.net.httpserver.HttpServer;
 
 import in.koreatech.koin.global.exception.custom.KoinIllegalStateException;
 import in.koreatech.koin.infrastructure.s3.client.S3ClientWrapper;
@@ -64,6 +69,32 @@ class S3ClientWrapperTest {
         );
 
         assertThat(disallowedUrls).allSatisfy(url -> assertThat(s3Client.isCustomDomainUrl(url)).isFalse());
+    }
+
+    @Test
+    void 리다이렉트는_본문으로_사용하지_않고_대상도_조회하지_않는다() throws IOException {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        AtomicInteger redirectedRequests = new AtomicInteger();
+        server.createContext("/content", exchange -> {
+            exchange.getResponseHeaders().add("Location", "/target");
+            exchange.sendResponseHeaders(302, -1);
+            exchange.close();
+        });
+        server.createContext("/target", exchange -> {
+            redirectedRequests.incrementAndGet();
+            exchange.sendResponseHeaders(200, -1);
+            exchange.close();
+        });
+        server.start();
+        try {
+            String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/content";
+            assertThatThrownBy(() -> s3Client.getContentFromUrl(url))
+                .isInstanceOf(KoinIllegalStateException.class)
+                .hasMessageContaining("302");
+            assertThat(redirectedRequests.get()).isZero();
+        } finally {
+            server.stop(0);
+        }
     }
 
     @Test

@@ -13,6 +13,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import in.koreatech.koin.domain.community.article.repository.ArticleRepository;
 import in.koreatech.koin.domain.community.article.repository.LostItemArticleRepository;
+import in.koreatech.koin.domain.community.article.service.ArticleContentResolver;
 import in.koreatech.koin.domain.community.article.service.summary.ArticleAiSummaryService;
 import in.koreatech.koin.domain.community.lostitem.chatmessage.repository.ChatMessageRedisRepository;
 import in.koreatech.koin.domain.community.lostitem.chatroom.model.LostItemChatRoomInfoEntity;
@@ -28,14 +29,13 @@ import in.koreatech.koin.domain.user.repository.UserRepository;
 import in.koreatech.koin.global.auth.exception.AuthorizationException;
 import in.koreatech.koin.global.code.ApiResponseCode;
 import in.koreatech.koin.global.exception.CustomException;
-import in.koreatech.koin.infrastructure.s3.client.S3ClientWrapper;
 
 @ExtendWith(MockitoExtension.class)
 class TranslationSourceReaderTest {
     @Mock ArticleRepository articleRepository;
     @Mock LostItemArticleRepository lostItemArticleRepository;
     @Mock ArticleAiSummaryService summaryService;
-    @Mock S3ClientWrapper s3Client;
+    @Mock ArticleContentResolver articleContentResolver;
     @Mock TeamRecruitmentRepository recruitmentRepository;
     @Mock LostItemChatRoomInfoRepository lostItemRoomRepository;
     @Mock LostItemChatUserBlockService blockService;
@@ -81,8 +81,7 @@ class TranslationSourceReaderTest {
         var article = mock(in.koreatech.koin.domain.community.article.model.Article.class);
         when(articleRepository.getById(10)).thenReturn(article);
         when(article.getContent()).thenReturn("https://static.test/notice.html");
-        when(s3Client.isCustomDomainUrl("https://static.test/notice.html")).thenReturn(true);
-        when(s3Client.getContentFromCustomDomainUrl("https://static.test/notice.html")).thenReturn(html);
+        when(articleContentResolver.resolve("https://static.test/notice.html")).thenReturn(html);
         var source = reader.load(TranslationResource.article(TranslationType.ARTICLE_CONTENT, 10), null);
         assertThat(source.version()).isEqualTo(TranslationSourceVersion.of(TranslationSourceFields.message(html)));
         assertThat(source.texts()).containsOnlyKeys("text_0", "text_1");

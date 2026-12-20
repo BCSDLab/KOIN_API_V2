@@ -132,7 +132,7 @@ class ArticleAiSummaryServiceTest {
         when(article.getBoard()).thenReturn(board);
         when(article.getId()).thenReturn(1);
         when(article.getUpdatedAt()).thenReturn(LocalDateTime.now(clock));
-        when(sourceReader.createFingerprint(any())).thenReturn("fingerprint");
+        when(sourceReader.createResolvedFingerprint(any())).thenReturn("fingerprint");
         when(articleAiSummaryRepository.findIdByArticleId(1)).thenReturn(Optional.of(1));
         when(articleAiSummaryRepository.findByIdForUpdate(1)).thenReturn(Optional.of(summary));
         when(contentRenderer.prependSummary(eq("본문"), eq(List.of("기존 요약입니다."))))
@@ -159,7 +159,7 @@ class ArticleAiSummaryServiceTest {
         when(article.getBoard()).thenReturn(board);
         when(article.getId()).thenReturn(1);
         when(article.getUpdatedAt()).thenReturn(LocalDateTime.now(clock));
-        when(sourceReader.createFingerprint(any())).thenReturn("fingerprint");
+        when(sourceReader.createResolvedFingerprint(any())).thenReturn("fingerprint");
         when(articleAiSummaryRepository.findIdByArticleId(1)).thenReturn(Optional.of(1));
         when(articleAiSummaryRepository.findByIdForUpdate(1)).thenReturn(Optional.of(summary));
 
@@ -197,7 +197,7 @@ class ArticleAiSummaryServiceTest {
         when(article.getBoard()).thenReturn(board);
         when(article.getId()).thenReturn(1);
         when(article.getUpdatedAt()).thenReturn(LocalDateTime.now(clock));
-        when(sourceReader.createFingerprint(any())).thenReturn("fingerprint");
+        when(sourceReader.createResolvedFingerprint(any())).thenReturn("fingerprint");
         when(articleAiSummaryRepository.findIdByArticleId(1)).thenReturn(Optional.of(1));
         when(articleAiSummaryRepository.findByIdForUpdate(1)).thenReturn(Optional.of(summary));
 
@@ -230,7 +230,7 @@ class ArticleAiSummaryServiceTest {
         when(article.getBoard()).thenReturn(board);
         when(article.getId()).thenReturn(1);
         when(article.getUpdatedAt()).thenReturn(LocalDateTime.now(clock));
-        when(sourceReader.createFingerprint(any())).thenReturn("fingerprint");
+        when(sourceReader.createResolvedFingerprint(any())).thenReturn("fingerprint");
         when(articleAiSummaryRepository.findIdByArticleId(1)).thenReturn(Optional.of(1));
         when(articleAiSummaryRepository.findByIdForUpdate(1)).thenReturn(Optional.of(summary));
 
@@ -252,7 +252,7 @@ class ArticleAiSummaryServiceTest {
         when(article.getBoard()).thenReturn(board);
         when(article.getId()).thenReturn(1);
         when(article.getUpdatedAt()).thenReturn(updatedAt);
-        when(sourceReader.createFingerprint(any())).thenReturn("fingerprint");
+        when(sourceReader.createResolvedFingerprint(any())).thenReturn("fingerprint");
         when(articleAiSummaryRepository.findIdByArticleId(1)).thenReturn(Optional.empty());
 
         ArticleSummaryView summaryView = service.getSummary(article, "본문");
@@ -279,7 +279,7 @@ class ArticleAiSummaryServiceTest {
         when(article.getBoard()).thenReturn(board);
         when(article.getId()).thenReturn(1);
         when(article.getUpdatedAt()).thenReturn(LocalDateTime.now(clock));
-        when(sourceReader.createFingerprint(any())).thenReturn("changed-fingerprint");
+        when(sourceReader.createResolvedFingerprint(any())).thenReturn("changed-fingerprint");
         when(articleAiSummaryRepository.findIdByArticleId(1)).thenReturn(Optional.of(1));
         when(articleAiSummaryRepository.findByIdForUpdate(1)).thenReturn(Optional.of(summary));
 

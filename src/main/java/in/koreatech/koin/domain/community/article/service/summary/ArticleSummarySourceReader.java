@@ -58,6 +58,11 @@ public class ArticleSummarySourceReader {
         }
     }
 
+    // 상세 조회와 번역에서 이미 판별한 본문을 요약용 URL 허용 목록으로 다시 조회하지 않는다.
+    public String createResolvedFingerprint(ArticleSummarySourceSeed seed) {
+        return createFingerprint(seed, seed.content());
+    }
+
     private String createFingerprint(ArticleSummarySourceSeed seed, String contentForFingerprint) {
         StringBuilder builder = new StringBuilder();
         builder.append("articleId=").append(seed.articleId()).append('\n');

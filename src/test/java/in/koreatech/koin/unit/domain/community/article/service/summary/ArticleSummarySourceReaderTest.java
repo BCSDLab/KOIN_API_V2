@@ -6,6 +6,7 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
@@ -294,6 +295,18 @@ class ArticleSummarySourceReaderTest {
         assertThatThrownBy(() -> reader.read(seed))
             .isInstanceOf(ArticleSummaryExternalApiException.class)
             .satisfies(exception -> assertThat(((ArticleSummaryExternalApiException)exception).isRetryable()).isTrue());
+    }
+
+    @Test
+    void 상세와_번역에서_판별한_URL은_요약_허용_도메인이어도_다시_조회하지_않는다() {
+        S3ClientWrapper s3Client = mock(S3ClientWrapper.class);
+        var reader = new ArticleSummarySourceReader(new FakeDocumentParseClient(), new ArticleAiSummaryProperties(), s3Client);
+        var seed = new ArticleSummarySourceSeed(1, "공지", "https://static.koreatech.in/private/notice.txt",
+            "학생처", LocalDate.of(2026, 5, 1), LocalDateTime.of(2026, 5, 1, 10, 0), List.of());
+
+        reader.createResolvedFingerprint(seed);
+
+        verifyNoInteractions(s3Client);
     }
 
     @Test
