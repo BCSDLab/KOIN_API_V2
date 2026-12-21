@@ -22,8 +22,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import in.koreatech.koin.global.code.ApiResponseCode;
 import in.koreatech.koin.global.concurrent.ConcurrencyGuard;
-import in.koreatech.koin.global.exception.custom.DuplicationException;
+import in.koreatech.koin.global.exception.CustomException;
 import in.koreatech.koin.domain.graduation.dto.CourseTypeLectureResponse;
 import in.koreatech.koin.domain.graduation.dto.GeneralEducationLectureResponse;
 import in.koreatech.koin.domain.graduation.dto.GraduationCourseCalculationResponse;
@@ -94,11 +95,17 @@ public class GraduationService {
     private static final String GENERAL_EDUCATION_COURSE_TYPE = "교양선택";
     private static final Integer SELECTIVE_EDUCATION_REQUIRED_CREDIT = 3;
 
+    @Transactional
     @ConcurrencyGuard(lockName = "createCalculation")
     public void createStudentCourseCalculation(Integer userId) {
-        Student student = studentRepository.getById(userId);
+        if (detectGraduationCalculationRepository.existsByUserId(userId)) {
+            return;
+        }
+        if (studentCourseCalculationRepository.existsByUserId(userId)) {
+            throw CustomException.of(ApiResponseCode.GRADUATION_INITIALIZATION_CONFLICT);
+        }
 
-        validateGraduationCalculatedDataExist(userId);
+        Student student = studentRepository.getById(userId);
         validateStudentField(student.getMajor(), "전공을 추가하세요.");
         validateStudentField(student.getStudentNumber(), "학번을 추가하세요.");
 
@@ -109,19 +116,6 @@ public class GraduationService {
             .isChanged(false)
             .build();
         detectGraduationCalculationRepository.save(detectGraduationCalculation);
-    }
-
-    private void validateGraduationCalculatedDataExist(Integer userId) {
-        detectGraduationCalculationRepository.findByUserId(userId)
-            .ifPresent(detectGraduationCalculation -> {
-                throw new DuplicationException("이미 졸업요건 계산이 초기화 되었습니다.") {
-                };
-            });
-        if (!studentCourseCalculationRepository.findAllByUserId(userId).isEmpty()) {
-            throw new DuplicationException("이미 졸업요건 계산이 초기화 되었습니다.") {
-            };
-        }
-
     }
 
     private void validateStudentField(Object field, String message) {
