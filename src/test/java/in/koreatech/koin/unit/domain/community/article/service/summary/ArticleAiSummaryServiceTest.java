@@ -378,7 +378,6 @@ class ArticleAiSummaryServiceTest {
         assertThat(detailContent).isEqualTo(url);
         assertThat(service.readReadySummary(article, detailContent).summaryLines()).isEqualTo(lines);
         assertThat(service.getSummary(article, detailContent).summaryLines()).isEqualTo(lines);
-        assertThat(service.getSummary(article, detailContent).summaryLines()).isEqualTo(lines);
         assertThat(summary.getStatus()).isEqualTo(ArticleAiSummaryStatus.SUCCESS);
         verifyNoInteractions(articleAiSummaryLogRepository);
     }
