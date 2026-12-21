@@ -66,7 +66,7 @@ public class ArticleAiSummaryService {
         if (article.getBoard().getId().equals(LOST_ITEM_BOARD_ID)) {
             return ArticleSummaryView.unavailable();
         }
-        String fingerprint = sourceReader.createResolvedFingerprint(ArticleSummarySourceSeed.from(article, content));
+        String fingerprint = sourceReader.createFingerprint(ArticleSummarySourceSeed.from(article, content));
         return articleAiSummaryRepository.findByArticleId(article.getId())
             .filter(summary -> summary.hasSummaryForSource(fingerprint))
             .map(summary -> ArticleSummaryView.success(summary.getSummaryLines()))
@@ -78,7 +78,7 @@ public class ArticleAiSummaryService {
             return ArticleSummaryView.unavailable();
         }
         ArticleSummarySourceSeed seed = ArticleSummarySourceSeed.from(article, content);
-        String fingerprint = sourceReader.createResolvedFingerprint(seed);
+        String fingerprint = sourceReader.createFingerprint(seed);
 
         // 없는 행의 gap lock을 피하고, 기존 행은 최신 상태를 잠근 뒤 한 번만 재접수한다.
         Optional<ArticleAiSummary> optionalSummary = articleAiSummaryRepository.findIdByArticleId(article.getId())

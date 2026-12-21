@@ -298,14 +298,13 @@ class ArticleSummarySourceReaderTest {
     }
 
     @Test
-    void 상세와_번역에서_판별한_URL은_요약_허용_도메인이어도_다시_조회하지_않는다() {
+    void 이미_가져온_HTML은_요약_fingerprint_계산에서_다시_조회하지_않는다() {
         S3ClientWrapper s3Client = mock(S3ClientWrapper.class);
         var reader = new ArticleSummarySourceReader(new FakeDocumentParseClient(), new ArticleAiSummaryProperties(), s3Client);
-        var seed = new ArticleSummarySourceSeed(1, "공지", "https://static.koreatech.in/private/notice.txt",
+        var seed = new ArticleSummarySourceSeed(1, "공지", "<p>신청 기간은 5월 20일까지입니다.</p>",
             "학생처", LocalDate.of(2026, 5, 1), LocalDateTime.of(2026, 5, 1, 10, 0), List.of());
 
-        reader.createResolvedFingerprint(seed);
-
+        assertThat(reader.createFingerprint(seed)).isEqualTo(reader.read(seed).fingerprint());
         verifyNoInteractions(s3Client);
     }
 
