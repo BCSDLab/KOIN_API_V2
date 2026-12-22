@@ -18,6 +18,24 @@ public interface TranslationRepository extends Repository<ContentTranslation, St
 
     Optional<ContentTranslation> findByCacheKey(String cacheKey);
 
+    @Query(value = """
+        SELECT * FROM content_translations
+        WHERE resource_type = :resourceType AND resource_id = :resourceId
+          AND parent_id = :parentId AND room_id = :roomId AND source_version = :sourceVersion
+          AND target_language = :targetLanguage AND prompt_version = :promptVersion
+          AND BINARY prompt_version = BINARY :promptVersion
+          AND status = 'SUCCESS' AND expires_at > :now
+        ORDER BY (BINARY model = BINARY :model) DESC, updated_at DESC, id DESC
+        LIMIT 1
+        """, nativeQuery = true)
+    Optional<ContentTranslation> findReusableSuccess(
+        @Param("resourceType") String resourceType, @Param("resourceId") String resourceId,
+        @Param("parentId") int parentId, @Param("roomId") int roomId,
+        @Param("sourceVersion") String sourceVersion, @Param("targetLanguage") String targetLanguage,
+        @Param("promptVersion") String promptVersion, @Param("model") String model,
+        @Param("now") LocalDateTime now
+    );
+
     @Modifying
     @Query(value = """
         INSERT INTO content_translations
@@ -81,7 +99,7 @@ public interface TranslationRepository extends Repository<ContentTranslation, St
         SET status = 'FAILED', translated_json = NULL, reason_code = 'INVALID_TRANSLATION',
             owner_token = NULL, locked_until = NULL, next_attempt_at = :now, updated_at = :now
         WHERE id = :id AND status = 'SUCCESS'
-          AND BINARY translated_json = BINARY :expectedJson
+          AND BINARY translated_json <=> BINARY :expectedJson
         """, nativeQuery = true)
     int invalidateSuccess(@Param("id") String id, @Param("expectedJson") String expectedJson,
         @Param("now") LocalDateTime now);

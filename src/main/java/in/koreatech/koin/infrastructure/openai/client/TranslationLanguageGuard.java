@@ -1,4 +1,4 @@
-package in.koreatech.koin.infrastructure.upstage.client;
+package in.koreatech.koin.infrastructure.openai.client;
 
 import java.lang.Character.UnicodeScript;
 import java.util.Map;

@@ -39,7 +39,7 @@ public class TranslationService {
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
-    // Solar 호출 중에는 DB 트랜잭션을 유지하지 않는다.
+    // 외부 AI 호출 중에는 DB 트랜잭션을 유지하지 않는다.
     public TranslationResponse<Map<String, Object>> translate(TranslationResource resource,
         TranslationRequest request, Integer userId) {
         SupportedLanguage language = SupportedLanguage.fromCode(request.targetLanguage());
@@ -58,6 +58,29 @@ public class TranslationService {
         }
         if (resource.type() == TranslationType.ARTICLE_SUMMARY && language == SupportedLanguage.KOREAN) {
             return new TranslationResponse<>(null, "SUCCESS", language.getCode(), source.version(), null, false, source.data());
+        }
+
+        while (true) {
+            var reusable = store.findReusableSuccess(resource, source.version(), language,
+                properties.getModel(), properties.getPromptVersion());
+            if (reusable.isEmpty()) {
+                break;
+            }
+            try {
+                var response = verifiedResponse(reusable.get(), userId);
+                if ("SUCCESS".equals(response.status())) {
+                    return response;
+                }
+            } catch (CustomException e) {
+                // 후보 조회 중 만료·삭제된 결과는 다음 후보를 확인한다.
+                if (e.getErrorCode() != ApiResponseCode.TRANSLATION_NOT_FOUND) {
+                    throw e;
+                }
+            }
+        }
+        if (!properties.isEnabled()) {
+            return new TranslationResponse<>(null, "FAILED", language.getCode(), source.version(),
+                TranslationReason.CONFIGURATION_ERROR, false, null);
         }
 
         TranslationStore.Claim claim = store.claim(resource, source.version(), language,
@@ -117,18 +140,24 @@ public class TranslationService {
             try {
                 data = objectMapper.readValue(stored.translatedJson(), new TypeReference<>() {});
             } catch (JsonProcessingException | IllegalArgumentException e) {
-                throw CustomException.of(ApiResponseCode.TRANSLATION_RESULT_INVALID);
+                // 손상된 저장 데이터는 후보에서 제외한다.
+                data = null;
             }
-            boolean outdated = !properties.getModel().equals(stored.model())
-                || !properties.getPromptVersion().equals(stored.promptVersion());
+            boolean outdated = !properties.getPromptVersion().equals(stored.promptVersion());
             boolean summaryEcho = stored.resource().type() == TranslationType.ARTICLE_SUMMARY
                 && !SupportedLanguage.KOREAN.getCode().equals(stored.targetLanguage())
                 && current.data().equals(data);
-            if (outdated || summaryEcho || DiningMenuTranslation.hasIncorrectPrice(current, stored.targetLanguage(), data)) {
-                // 검증한 JSON과 일치하는 결과만 무효화하고 다음 POST에서 재번역한다.
+            if (data == null || !data.keySet().equals(current.data().keySet()) || summaryEcho
+                || DiningMenuTranslation.hasIncorrectPrice(current, stored.targetLanguage(), data)) {
+                // 검증한 JSON과 일치하는 결과만 무효화하고 다른 후보 또는 재번역을 허용한다.
                 if (!store.invalidateSuccess(stored.id(), stored.translatedJson())) {
                     return get(stored.id(), userId);
                 }
+                status = "FAILED";
+                reason = TranslationReason.INVALID_TRANSLATION;
+                data = null;
+            } else if (outdated) {
+                // 이전 프롬프트의 결과는 신규 요청에 사용하지 않지만 롤백을 위해 보존한다.
                 status = "FAILED";
                 reason = TranslationReason.INVALID_TRANSLATION;
                 data = null;

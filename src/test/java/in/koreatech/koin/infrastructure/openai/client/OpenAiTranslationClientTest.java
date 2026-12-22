@@ -1,9 +1,11 @@
-package in.koreatech.koin.infrastructure.upstage.client;
+package in.koreatech.koin.infrastructure.openai.client;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.net.InetSocketAddress;
+
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -26,7 +28,85 @@ import in.koreatech.koin.domain.translation.model.TranslationReason;
 import in.koreatech.koin.domain.translation.service.TranslationFailureException;
 import in.koreatech.koin.domain.translation.service.TranslationProperties;
 
-class UpstageTranslationClientTest {
+class OpenAiTranslationClientTest {
+    @Test
+    void Luna_요청_형식과_실제_호출_토큰_사용량_및_거절을_검증한다() throws Exception {
+        var mapper = new ObjectMapper();
+        var request = new AtomicReference<com.fasterxml.jackson.databind.JsonNode>();
+        var status = new AtomicInteger(200);
+        var response = new AtomicReference<>("""
+            {"choices":[{"finish_reason":"stop","message":{"content":"{\\"content\\":\\"Hello\\"}"}}],
+             "usage":{"prompt_tokens":31,"completion_tokens":5,"prompt_tokens_details":{"cached_tokens":10}}}
+            """);
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/chat/completions", exchange -> {
+            request.set(mapper.readTree(exchange.getRequestBody().readAllBytes()));
+            byte[] body = response.get().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            try {
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(status.get(), body.length);
+                exchange.getResponseBody().write(body);
+            } finally {
+                exchange.close();
+            }
+        });
+        server.start();
+        var registry = new SimpleMeterRegistry();
+        try {
+            var properties = new TranslationProperties();
+            var openAi = new OpenAiProperties();
+            openAi.setApiKey("translation-test-key");
+            openAi.setApiBaseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/v1");
+            var client = new OpenAiTranslationClient(mapper, openAi, properties, registry);
+            var fields = Map.of("content", "안녕하세요");
+            assertThat(catchThrowableOfType(() -> client.translate(fields, SupportedLanguage.ENGLISH),
+                TranslationFailureException.class).getReason()).isEqualTo(TranslationReason.CONFIGURATION_ERROR);
+            assertThat(request.get()).isNull();
+            properties.setEnabled(true);
+
+            assertThat(client.translate(fields, SupportedLanguage.ENGLISH)).containsEntry("content", "Hello");
+            assertThat(request.get().path("model").asText()).isEqualTo("gpt-6-luna");
+            assertThat(request.get().path("reasoning_effort").asText()).isEqualTo("none");
+            assertThat(request.get().path("store").asBoolean(true)).isFalse();
+            assertThat(request.get().path("max_completion_tokens").asInt()).isEqualTo(properties.getMaxTranslationOutputTokens());
+            assertThat(request.get().path("response_format").path("json_schema").path("strict").asBoolean()).isTrue();
+
+            response.set("""
+                {"choices":[{"finish_reason":"stop","message":{"content":"{\\"source_language\\":\\"ko-KR\\"}"}}],
+                 "usage":{"prompt_tokens":21,"completion_tokens":3}}
+                """);
+            assertThat(client.detectLanguage(fields)).isEqualTo("ko-KR");
+            assertThat(request.get().path("max_completion_tokens").asInt()).isEqualTo(properties.getMaxDetectionOutputTokens());
+            assertThat(registry.get("translation.upstream.requests").tag("operation", "detect").counter().count()).isEqualTo(1);
+            assertThat(registry.get("translation.upstream.tokens").tags("operation", "detect", "kind", "input").counter().count()).isEqualTo(21);
+
+            response.set("""
+                {"choices":[{"finish_reason":"stop","message":{"refusal":"declined"}}],
+                 "usage":{"prompt_tokens":31,"completion_tokens":2}}
+                """);
+            assertThat(catchThrowableOfType(() -> client.translate(fields, SupportedLanguage.ENGLISH),
+                TranslationFailureException.class).getReason()).isEqualTo(TranslationReason.UPSTREAM_REJECTED);
+            response.set("""
+                {"choices":[{"finish_reason":"length","message":{"content":"{}"}}],
+                 "usage":{"prompt_tokens":31,"completion_tokens":8}}
+                """);
+            assertThat(catchThrowableOfType(() -> client.translate(fields, SupportedLanguage.ENGLISH),
+                TranslationFailureException.class).getReason()).isEqualTo(TranslationReason.INVALID_TRANSLATION);
+            status.set(429);
+            response.set("{\"error\":{\"code\":\"insufficient_quota\"}}");
+            assertThat(catchThrowableOfType(() -> client.translate(fields, SupportedLanguage.ENGLISH),
+                TranslationFailureException.class).getReason()).isEqualTo(TranslationReason.CONFIGURATION_ERROR);
+
+            assertThat(registry.get("translation.upstream.requests").tag("operation", "translate").counter().count()).isEqualTo(5);
+            assertThat(registry.get("translation.upstream.tokens").tags("operation", "translate", "kind", "input").counter().count()).isEqualTo(124);
+            assertThat(registry.get("translation.upstream.tokens").tags("operation", "translate", "kind", "output").counter().count()).isEqualTo(23);
+            assertThat(registry.get("translation.upstream.tokens").tags("operation", "translate", "kind", "cached_input").counter().count()).isEqualTo(10);
+        } finally {
+            registry.close();
+            server.stop(0);
+        }
+    }
+
     @Test
     void 다른_문자_혼입은_거절하고_원문의_고유명사와_보호값은_보존한다() throws Exception {
         var mapper = new ObjectMapper();
@@ -46,12 +126,13 @@ class UpstageTranslationClientTest {
         });
         server.start();
         try {
-            var upstage = new UpstageProperties();
-            upstage.setApiKey("translation-test-key");
-            upstage.setApiBaseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/v1");
+            var openAi = new OpenAiProperties();
+            openAi.setApiKey("translation-test-key");
+            openAi.setApiBaseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/v1");
             var properties = new TranslationProperties();
+            properties.setEnabled(true);
             properties.setMaxRetries(0);
-            var client = new UpstageTranslationClient(mapper, upstage, properties);
+            var client = new OpenAiTranslationClient(mapper, openAi, properties, new SimpleMeterRegistry());
             var fields = Map.of("content", "山田さん KOIN에서 만나요. 15:30, 12000원. https://example.com/menu");
             var sentences = Map.of(
                 SupportedLanguage.KOREAN, "山田さん KOIN에서 만나요.",
@@ -126,7 +207,7 @@ class UpstageTranslationClientTest {
                 exchange.close();
             }
         });
-        var logger = (Logger)LoggerFactory.getLogger(UpstageTranslationClient.class);
+        var logger = (Logger)LoggerFactory.getLogger(OpenAiTranslationClient.class);
         Level previousLevel = logger.getLevel();
         var logs = new ListAppender<ILoggingEvent>();
         logs.start();
@@ -134,12 +215,13 @@ class UpstageTranslationClientTest {
         logger.addAppender(logs);
         server.start();
         try {
-            var upstage = new UpstageProperties();
-            upstage.setApiKey("private-api-key");
-            upstage.setApiBaseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/v1");
+            var openAi = new OpenAiProperties();
+            openAi.setApiKey("private-api-key");
+            openAi.setApiBaseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/v1");
             var properties = new TranslationProperties();
+            properties.setEnabled(true);
             properties.setMaxRetries(2);
-            var client = new UpstageTranslationClient(mapper, upstage, properties);
+            var client = new OpenAiTranslationClient(mapper, openAi, properties, new SimpleMeterRegistry());
 
             var failure = catchThrowableOfType(() -> client.translate(fields, SupportedLanguage.ENGLISH),
                 TranslationFailureException.class);
@@ -184,6 +266,7 @@ class UpstageTranslationClientTest {
         server.start();
         try {
             var properties = new TranslationProperties();
+            properties.setEnabled(true);
             properties.setMaxRetries(2);
             var client = client(server, properties);
             assertThat(client.translate(Map.of("content", "안녕하세요"), SupportedLanguage.ENGLISH))
@@ -215,6 +298,7 @@ class UpstageTranslationClientTest {
         server.start();
         try {
             var properties = new TranslationProperties();
+            properties.setEnabled(true);
             properties.setRequestTimeoutSeconds(2);
             properties.setMaxRetries(3);
             var client = client(server, properties);
@@ -230,10 +314,10 @@ class UpstageTranslationClientTest {
         }
     }
 
-    private UpstageTranslationClient client(HttpServer server, TranslationProperties properties) {
-        var upstage = new UpstageProperties();
-        upstage.setApiKey("translation-test-key");
-        upstage.setApiBaseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/v1");
-        return new UpstageTranslationClient(new ObjectMapper(), upstage, properties);
+    private OpenAiTranslationClient client(HttpServer server, TranslationProperties properties) {
+        var openAi = new OpenAiProperties();
+        openAi.setApiKey("translation-test-key");
+        openAi.setApiBaseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/v1");
+        return new OpenAiTranslationClient(new ObjectMapper(), openAi, properties, new SimpleMeterRegistry());
     }
 }
