@@ -74,6 +74,9 @@ public class ArticleAiSummaryService {
     }
 
     private ArticleSummaryView resolveSummary(Article article, String content) {
+        if (!canGenerate()) {
+            return readReadySummary(article, content);
+        }
         if (article.getBoard().getId().equals(LOST_ITEM_BOARD_ID)) {
             return ArticleSummaryView.unavailable();
         }
@@ -84,12 +87,12 @@ public class ArticleAiSummaryService {
         Optional<ArticleAiSummary> optionalSummary = articleAiSummaryRepository.findIdByArticleId(article.getId())
             .flatMap(articleAiSummaryRepository::findByIdForUpdate);
         if (optionalSummary.isEmpty()) {
-            enqueueIfEnabled(article, fingerprint, article.getUpdatedAt());
-            return canGenerate() ? ArticleSummaryView.pending() : ArticleSummaryView.unavailable();
+            enqueue(article, fingerprint, article.getUpdatedAt());
+            return ArticleSummaryView.pending();
         }
 
         ArticleAiSummary summary = optionalSummary.get();
-        if (canGenerate() && !summary.isProcessing()) {
+        if (!summary.isProcessing()) {
             if (isStale(summary, fingerprint)) {
                 summary.prepareWait(fingerprint, article.getUpdatedAt(), properties.getModel(), properties.getPromptVersion());
             } else {
@@ -99,7 +102,7 @@ public class ArticleAiSummaryService {
         if (summary.hasSummaryForSource(fingerprint)) {
             return ArticleSummaryView.success(summary.getSummaryLines());
         }
-        if (canGenerate() && (summary.getStatus() == ArticleAiSummaryStatus.WAIT || summary.isProcessing())) {
+        if (summary.getStatus() == ArticleAiSummaryStatus.WAIT || summary.isProcessing()) {
             return ArticleSummaryView.pending();
         }
         return ArticleSummaryView.unavailable();
@@ -130,7 +133,7 @@ public class ArticleAiSummaryService {
                 continue;
             }
             ArticleSummarySourceSeed seed = ArticleSummarySourceSeed.from(article, article.getContent());
-            enqueueIfEnabled(article, sourceReader.createFingerprint(seed), article.getUpdatedAt());
+            enqueue(article, sourceReader.createFingerprint(seed), article.getUpdatedAt());
         }
     }
 
@@ -268,10 +271,7 @@ public class ArticleAiSummaryService {
             });
     }
 
-    private void enqueueIfEnabled(Article article, String fingerprint, LocalDateTime sourceUpdatedAt) {
-        if (!canGenerate()) {
-            return;
-        }
+    private void enqueue(Article article, String fingerprint, LocalDateTime sourceUpdatedAt) {
         articleAiSummaryRepository.insertWaitIfAbsent(
             article.getId(),
             fingerprint,
