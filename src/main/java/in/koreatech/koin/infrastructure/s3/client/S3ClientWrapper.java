@@ -13,13 +13,17 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.client.reactive.ReactorClientHttpConnector;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
+import org.springframework.web.reactive.function.client.ClientResponse;
 import org.springframework.web.reactive.function.client.WebClient;
 
 import in.koreatech.koin.infrastructure.s3.dto.UploadFileResponse;
 import in.koreatech.koin.infrastructure.s3.dto.UploadUrlResponse;
 import in.koreatech.koin.global.exception.custom.KoinIllegalStateException;
+import reactor.netty.http.client.HttpClient;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.Delete;
@@ -63,7 +67,9 @@ public class S3ClientWrapper {
         this.presignerBuilder = presignerBuilder;
         this.awsS3Client = awsS3Client;
         this.clock = clock;
-        this.webClient = WebClient.builder().build();
+        this.webClient = WebClient.builder()
+            .clientConnector(new ReactorClientHttpConnector(HttpClient.create().followRedirect(false)))
+            .build();
     }
 
     public UploadUrlResponse getUploadUrl(String uploadFilePath) {
@@ -118,6 +124,7 @@ public class S3ClientWrapper {
             return webClient.get()
                 .uri(url)
                 .retrieve()
+                .onStatus(HttpStatusCode::is3xxRedirection, ClientResponse::createException)
                 .bodyToMono(String.class)
                 .timeout(Duration.ofSeconds(5))
                 .block();
