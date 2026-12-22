@@ -138,6 +138,7 @@ public class OpenAiTranslationClient implements TranslationAiClient {
                 "reasoning_effort", "none",
                 "max_completion_tokens", translationProperties.getMaxDetectionOutputTokens(),
                 "store", false,
+                "prompt_cache_options", Map.of("mode", "explicit"),
                 "response_format", Map.of("type", "json_schema", "json_schema", Map.of(
                     "name", "source_language", "strict", true,
                     "schema", Map.of("type", "object", "additionalProperties", false,
@@ -306,6 +307,7 @@ public class OpenAiTranslationClient implements TranslationAiClient {
             "reasoning_effort", "none",
             "max_completion_tokens", translationProperties.getMaxTranslationOutputTokens(),
             "store", false,
+            "prompt_cache_options", Map.of("mode", "explicit"),
             "response_format", Map.of(
                 "type", "json_schema",
                 "json_schema", Map.of(

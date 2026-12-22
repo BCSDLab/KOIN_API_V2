@@ -68,6 +68,7 @@ class OpenAiTranslationClientTest {
             assertThat(request.get().path("model").asText()).isEqualTo("gpt-6-luna");
             assertThat(request.get().path("reasoning_effort").asText()).isEqualTo("none");
             assertThat(request.get().path("store").asBoolean(true)).isFalse();
+            assertThat(request.get().path("prompt_cache_options").path("mode").asText()).isEqualTo("explicit");
             assertThat(request.get().path("max_completion_tokens").asInt()).isEqualTo(properties.getMaxTranslationOutputTokens());
             assertThat(request.get().path("response_format").path("json_schema").path("strict").asBoolean()).isTrue();
 
@@ -76,6 +77,7 @@ class OpenAiTranslationClientTest {
                  "usage":{"prompt_tokens":21,"completion_tokens":3}}
                 """);
             assertThat(client.detectLanguage(fields)).isEqualTo("ko-KR");
+            assertThat(request.get().path("prompt_cache_options").path("mode").asText()).isEqualTo("explicit");
             assertThat(request.get().path("max_completion_tokens").asInt()).isEqualTo(properties.getMaxDetectionOutputTokens());
             assertThat(registry.get("translation.upstream.requests").tag("operation", "detect").counter().count()).isEqualTo(1);
             assertThat(registry.get("translation.upstream.tokens").tags("operation", "detect", "kind", "input").counter().count()).isEqualTo(21);

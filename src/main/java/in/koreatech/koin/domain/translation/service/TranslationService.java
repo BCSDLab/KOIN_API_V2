@@ -4,10 +4,12 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -60,10 +62,12 @@ public class TranslationService {
             return new TranslationResponse<>(null, "SUCCESS", language.getCode(), source.version(), null, false, source.data());
         }
 
+        Set<String> checkedIds = new HashSet<>();
         while (true) {
             var reusable = store.findReusableSuccess(resource, source.version(), language,
                 properties.getModel(), properties.getPromptVersion());
-            if (reusable.isEmpty()) {
+            // 조회 결과가 검증 과정에서 제외되지 않더라도 같은 후보를 반복 조회하지 않는다.
+            if (reusable.isEmpty() || !checkedIds.add(reusable.get().id())) {
                 break;
             }
             try {
