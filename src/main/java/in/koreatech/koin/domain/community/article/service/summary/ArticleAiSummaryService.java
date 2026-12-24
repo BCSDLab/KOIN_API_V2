@@ -61,7 +61,10 @@ public class ArticleAiSummaryService {
         return resolveSummary(article, content);
     }
 
-    /** 번역에서 사용한다. 요약 생성 접수나 상태 변경 없이 현재 표시 가능한 요약만 읽는다. */
+    /**
+     * 번역 요청과, 요약 생성이 비활성인 경우의 게시글 상세 조회에 사용한다.
+     * 요약 생성 접수나 상태 변경 없이 현재 표시 가능한 요약만 읽는다.
+     */
     public ArticleSummaryView readReadySummary(Article article, String content) {
         if (article.getBoard().getId().equals(LOST_ITEM_BOARD_ID)) {
             return ArticleSummaryView.unavailable();
@@ -74,6 +77,9 @@ public class ArticleAiSummaryService {
     }
 
     private ArticleSummaryView resolveSummary(Article article, String content) {
+        if (!canGenerate()) {
+            return readReadySummary(article, content);
+        }
         if (article.getBoard().getId().equals(LOST_ITEM_BOARD_ID)) {
             return ArticleSummaryView.unavailable();
         }
@@ -84,12 +90,12 @@ public class ArticleAiSummaryService {
         Optional<ArticleAiSummary> optionalSummary = articleAiSummaryRepository.findIdByArticleId(article.getId())
             .flatMap(articleAiSummaryRepository::findByIdForUpdate);
         if (optionalSummary.isEmpty()) {
-            enqueueIfEnabled(article, fingerprint, article.getUpdatedAt());
-            return canGenerate() ? ArticleSummaryView.pending() : ArticleSummaryView.unavailable();
+            enqueue(article, fingerprint, article.getUpdatedAt());
+            return ArticleSummaryView.pending();
         }
 
         ArticleAiSummary summary = optionalSummary.get();
-        if (canGenerate() && !summary.isProcessing()) {
+        if (!summary.isProcessing()) {
             if (isStale(summary, fingerprint)) {
                 summary.prepareWait(fingerprint, article.getUpdatedAt(), properties.getModel(), properties.getPromptVersion());
             } else {
@@ -99,7 +105,7 @@ public class ArticleAiSummaryService {
         if (summary.hasSummaryForSource(fingerprint)) {
             return ArticleSummaryView.success(summary.getSummaryLines());
         }
-        if (canGenerate() && (summary.getStatus() == ArticleAiSummaryStatus.WAIT || summary.isProcessing())) {
+        if (summary.getStatus() == ArticleAiSummaryStatus.WAIT || summary.isProcessing()) {
             return ArticleSummaryView.pending();
         }
         return ArticleSummaryView.unavailable();
@@ -130,7 +136,7 @@ public class ArticleAiSummaryService {
                 continue;
             }
             ArticleSummarySourceSeed seed = ArticleSummarySourceSeed.from(article, article.getContent());
-            enqueueIfEnabled(article, sourceReader.createFingerprint(seed), article.getUpdatedAt());
+            enqueue(article, sourceReader.createFingerprint(seed), article.getUpdatedAt());
         }
     }
 
@@ -268,10 +274,7 @@ public class ArticleAiSummaryService {
             });
     }
 
-    private void enqueueIfEnabled(Article article, String fingerprint, LocalDateTime sourceUpdatedAt) {
-        if (!canGenerate()) {
-            return;
-        }
+    private void enqueue(Article article, String fingerprint, LocalDateTime sourceUpdatedAt) {
         articleAiSummaryRepository.insertWaitIfAbsent(
             article.getId(),
             fingerprint,

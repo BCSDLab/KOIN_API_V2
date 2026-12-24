@@ -154,6 +154,32 @@ class ArticleAiSummaryServiceTest {
     }
 
     @Test
+    void 요약_생성이_꺼져_있으면_V1과_V2에서_잠금_없이_기존_요약을_반환한다() {
+        Clock clock = clockAt(9);
+        ArticleAiSummaryProperties properties = new ArticleAiSummaryProperties();
+        ArticleAiSummaryService service = service(clock, sourceReader, properties);
+        properties.setEnabled(false);
+        Article article = mock(Article.class);
+        Board board = mock(Board.class);
+        ArticleAiSummary summary = completedSummary(clock, article, "solar-open2", "v10");
+        when(board.getId()).thenReturn(1);
+        when(article.getBoard()).thenReturn(board);
+        when(article.getId()).thenReturn(1);
+        when(sourceReader.createFingerprint(any())).thenReturn("fingerprint");
+        when(articleAiSummaryRepository.findByArticleId(1)).thenReturn(Optional.of(summary));
+        when(contentRenderer.prependSummary("본문", List.of("기존 요약입니다."))).thenReturn("기존 요약입니다.\n본문");
+
+        ArticleSummaryView summaryView = service.getSummary(article, "본문");
+        String content = service.prependSummaryIfReady(article, "본문");
+
+        assertThat(summaryView.status()).isEqualTo(ArticleSummaryView.Status.SUCCESS);
+        assertThat(summaryView.summaryLines()).containsExactly("기존 요약입니다.");
+        assertThat(content).isEqualTo("기존 요약입니다.\n본문");
+        verify(articleAiSummaryRepository, never()).findByIdForUpdate(any());
+        assertThat(summary.getStatus()).isEqualTo(ArticleAiSummaryStatus.SUCCESS);
+    }
+
+    @Test
     void V2에서_모델이_바뀌어도_원문이_같으면_기존_요약을_반환한다() {
         Clock clock = Clock.fixed(Instant.parse("2026-06-01T00:00:00Z"), ZoneId.of("Asia/Seoul"));
         ArticleAiSummaryService service = service(clock);
