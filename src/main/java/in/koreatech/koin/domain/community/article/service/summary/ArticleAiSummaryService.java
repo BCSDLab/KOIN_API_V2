@@ -61,7 +61,10 @@ public class ArticleAiSummaryService {
         return resolveSummary(article, content);
     }
 
-    /** 번역에서 사용한다. 요약 생성 접수나 상태 변경 없이 현재 표시 가능한 요약만 읽는다. */
+    /**
+     * 번역 요청과, 요약 생성이 비활성인 경우의 게시글 상세 조회에 사용한다.
+     * 요약 생성 접수나 상태 변경 없이 현재 표시 가능한 요약만 읽는다.
+     */
     public ArticleSummaryView readReadySummary(Article article, String content) {
         if (article.getBoard().getId().equals(LOST_ITEM_BOARD_ID)) {
             return ArticleSummaryView.unavailable();
