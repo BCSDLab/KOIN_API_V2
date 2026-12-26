@@ -1,4 +1,4 @@
-package in.koreatech.koin.infrastructure.upstage.client;
+package in.koreatech.koin.infrastructure;
 
 import java.time.Duration;
 import java.time.ZonedDateTime;
@@ -7,16 +7,16 @@ import java.time.format.DateTimeParseException;
 
 import org.springframework.util.StringUtils;
 
-final class UpstageRetryAfterResolver {
+public final class HttpRetryAfterResolver {
 
     private static final int HTTP_STATUS_TOO_MANY_REQUESTS = 429;
     private static final Duration DEFAULT_RATE_LIMIT_RETRY_AFTER = Duration.ofMinutes(1);
     private static final Duration DEFAULT_TRANSIENT_NETWORK_RETRY_AFTER = Duration.ofMinutes(1);
 
-    private UpstageRetryAfterResolver() {
+    private HttpRetryAfterResolver() {
     }
 
-    static Duration resolve(int status, String retryAfterHeader) {
+    public static Duration resolve(int status, String retryAfterHeader) {
         Duration parsedRetryAfter = parse(retryAfterHeader);
         if (parsedRetryAfter != null && !parsedRetryAfter.isNegative()) {
             return parsedRetryAfter;
@@ -27,7 +27,7 @@ final class UpstageRetryAfterResolver {
         return null;
     }
 
-    static Duration resolveTransientFailure(Throwable throwable) {
+    public static Duration resolveTransientFailure(Throwable throwable) {
         Throwable rootCause = rootCause(throwable);
         if ("PrematureCloseException".equals(rootCause.getClass().getSimpleName())) {
             return DEFAULT_TRANSIENT_NETWORK_RETRY_AFTER;

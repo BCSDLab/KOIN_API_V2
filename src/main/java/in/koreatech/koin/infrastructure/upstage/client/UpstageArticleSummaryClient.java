@@ -16,6 +16,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import in.koreatech.koin.infrastructure.HttpRetryAfterResolver;
 import in.koreatech.koin.domain.community.article.service.summary.ArticleAiSummaryProperties;
 import in.koreatech.koin.domain.community.article.service.summary.ArticleSummaryExternalApiException;
 import in.koreatech.koin.domain.community.article.service.summary.ArticleSummaryAiClient;
@@ -77,7 +78,7 @@ public class UpstageArticleSummaryClient implements ArticleSummaryAiClient {
         } catch (JsonProcessingException e) {
             throw new ArticleSummaryExternalApiException("Upstage 요약 응답 JSON 파싱에 실패했습니다.", true, null, e);
         } catch (Exception e) {
-            Duration retryAfter = UpstageRetryAfterResolver.resolveTransientFailure(e);
+            Duration retryAfter = HttpRetryAfterResolver.resolveTransientFailure(e);
             throw new ArticleSummaryExternalApiException(
                 "Upstage 요약 처리 중 오류가 발생했습니다. cause=%s".formatted(errorSummary(e)),
                 true,
@@ -164,7 +165,7 @@ public class UpstageArticleSummaryClient implements ArticleSummaryAiClient {
         int status = e.getStatusCode().value();
         boolean retryable = status == 429 || e.getStatusCode().is5xxServerError();
         Duration retryAfter = retryable
-            ? UpstageRetryAfterResolver.resolve(status, e.getHeaders().getFirst(HttpHeaders.RETRY_AFTER))
+            ? HttpRetryAfterResolver.resolve(status, e.getHeaders().getFirst(HttpHeaders.RETRY_AFTER))
             : null;
         return new ArticleSummaryExternalApiException(
             "Upstage %s API 호출에 실패했습니다. status=%d%s".formatted(apiName, status, responseBodySummary(e)),

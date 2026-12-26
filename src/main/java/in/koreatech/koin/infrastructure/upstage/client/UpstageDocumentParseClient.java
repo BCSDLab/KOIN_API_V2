@@ -19,6 +19,7 @@ import org.springframework.web.reactive.function.client.WebClientResponseExcepti
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import in.koreatech.koin.infrastructure.HttpRetryAfterResolver;
 import in.koreatech.koin.domain.community.article.service.summary.ArticleAiSummaryProperties;
 import in.koreatech.koin.domain.community.article.service.summary.ArticleDocumentParseClient;
 import in.koreatech.koin.domain.community.article.service.summary.ArticleSummaryExternalApiException;
@@ -88,7 +89,7 @@ public class UpstageDocumentParseClient implements ArticleDocumentParseClient {
             if (isDataBufferLimitExceeded(e)) {
                 throw new ArticleSummaryExternalApiException("Upstage 문서 파싱 응답 크기가 허용 범위를 초과했습니다.", false, null, e);
             }
-            Duration retryAfter = UpstageRetryAfterResolver.resolveTransientFailure(e);
+            Duration retryAfter = HttpRetryAfterResolver.resolveTransientFailure(e);
             throw new ArticleSummaryExternalApiException(
                 "Upstage 문서 파싱 처리 중 오류가 발생했습니다. cause=%s".formatted(errorSummary(e)),
                 true,
@@ -116,7 +117,7 @@ public class UpstageDocumentParseClient implements ArticleDocumentParseClient {
             if (isDataBufferLimitExceeded(e)) {
                 throw new ArticleSummaryExternalApiException("문서 크기가 허용 범위를 초과했습니다.", false, null, e);
             }
-            Duration retryAfter = UpstageRetryAfterResolver.resolveTransientFailure(e);
+            Duration retryAfter = HttpRetryAfterResolver.resolveTransientFailure(e);
             throw new ArticleSummaryExternalApiException(
                 "문서 다운로드 중 오류가 발생했습니다. cause=%s".formatted(errorSummary(e)),
                 true,
@@ -275,7 +276,7 @@ public class UpstageDocumentParseClient implements ArticleDocumentParseClient {
         int status = e.getStatusCode().value();
         boolean retryable = status == 429 || e.getStatusCode().is5xxServerError();
         Duration retryAfter = retryable
-            ? UpstageRetryAfterResolver.resolve(status, e.getHeaders().getFirst(HttpHeaders.RETRY_AFTER))
+            ? HttpRetryAfterResolver.resolve(status, e.getHeaders().getFirst(HttpHeaders.RETRY_AFTER))
             : null;
         return new ArticleSummaryExternalApiException(
             "Upstage %s API 호출에 실패했습니다. status=%d%s".formatted(apiName, status, responseBodySummary(e)),

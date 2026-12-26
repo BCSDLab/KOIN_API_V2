@@ -69,7 +69,7 @@ public class TranslationSourceReader {
     private final CallvanParticipantRepository callvanParticipantRepository;
     private final CallvanChatMessageRepository callvanMessageRepository;
 
-    // Solar 호출 전후 각각 새 영속성 컨텍스트에서 원문과 접근 권한을 확인한다.
+    // 외부 AI 호출 전후 각각 새 영속성 컨텍스트에서 원문과 접근 권한을 확인한다.
     @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
     public TranslationSource load(TranslationResource resource, Integer userId) {
         return switch (resource.type()) {

@@ -35,6 +35,14 @@ public class TranslationStore {
         return repository.findById(id).map(ContentTranslation::snapshot);
     }
 
+    @Transactional(propagation = REQUIRES_NEW, readOnly = true)
+    public Optional<StoredTranslation> findReusableSuccess(TranslationResource resource, String sourceVersion,
+        SupportedLanguage language, String model, String promptVersion) {
+        return repository.findReusableSuccess(resource.type().name(), resource.resourceId(), resource.parentId(),
+            resource.roomId(), sourceVersion, language.getCode(), promptVersion, model, LocalDateTime.now(clock))
+            .map(ContentTranslation::snapshot);
+    }
+
     public Claim claim(TranslationResource resource, String sourceVersion, SupportedLanguage language,
         String model, String promptVersion) {
         LocalDateTime now = LocalDateTime.now(clock);

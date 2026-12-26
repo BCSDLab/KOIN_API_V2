@@ -129,4 +129,5 @@ dining:
     bot-token: test-dining-report-bot-token
 
 translation:
+  enabled: true
   cleanup-cron: "-"
