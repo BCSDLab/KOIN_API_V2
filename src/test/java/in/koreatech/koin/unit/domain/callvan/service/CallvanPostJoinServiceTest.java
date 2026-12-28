@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
+import java.sql.SQLTimeoutException;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.Optional;
@@ -113,8 +114,10 @@ class CallvanPostJoinServiceTest {
 
     @Test
     void lockQueryTimeoutLogsItsStepAndPreservesTheException() {
-        var failure = new QueryTimeoutException("internal query details");
-        when(postRepository.findByIdWithLock(10)).thenThrow(failure);
+        var failure = queryTimeout();
+        when(postRepository.findByIdWithLock(10)).thenAnswer(invocation -> {
+            throw failure;
+        });
 
         assertQueryFailureLogged("post_lock", failure);
 
@@ -122,10 +125,26 @@ class CallvanPostJoinServiceTest {
     }
 
     @Test
+    void flushTimeoutLogsItsStepAndSkipsChatUpdateAndEvents() {
+        prepareJoin();
+        var failure = queryTimeout();
+        doAnswer(invocation -> {
+            throw failure;
+        }).when(entityManager).flush();
+
+        assertQueryFailureLogged("flush", failure);
+
+        verify(messageRepository, never()).updateIsLeftUserByChatRoomIdAndSenderId(anyInt(), anyInt(), anyBoolean());
+        verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
     void chatUpdateTimeoutLogsItsStepAndPreservesTheException() {
         prepareJoin();
-        var failure = new QueryTimeoutException("internal query details");
-        doThrow(failure).when(messageRepository).updateIsLeftUserByChatRoomIdAndSenderId(20, 2, false);
+        var failure = queryTimeout();
+        doAnswer(invocation -> {
+            throw failure;
+        }).when(messageRepository).updateIsLeftUserByChatRoomIdAndSenderId(20, 2, false);
 
         assertQueryFailureLogged("chat_message_update", failure);
 
@@ -154,14 +173,23 @@ class CallvanPostJoinServiceTest {
                 .singleElement()
                 .satisfies(event -> {
                     assertThat(event.getLevel()).isEqualTo(Level.WARN);
-                    assertThat(event.getFormattedMessage()).matches(
-                        "Callvan join query timing: postId=10, step=" + step + ", durationMs=\\d+, failed=true");
+                    assertThat(event.getFormattedMessage())
+                        .containsPattern("postId=10, step=" + step + ", durationMs=\\d+, failed=true")
+                        .contains("exception=org.springframework.dao.QueryTimeoutException",
+                            "rootCause=java.sql.SQLTimeoutException",
+                            "source=" + CallvanPostJoinServiceTest.class.getName() + ".queryTimeout(")
+                        .doesNotContain("internal query details", "internal database details");
                     assertThat(event.getThrowableProxy()).isNull();
                 });
         } finally {
             logger.detachAppender(logs);
             logs.stop();
         }
+    }
+
+    private QueryTimeoutException queryTimeout() {
+        return new QueryTimeoutException("internal query details",
+            new SQLTimeoutException("internal database details"));
     }
 
     private CallvanPost prepareJoin() {
