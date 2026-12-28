@@ -1,6 +1,7 @@
 package in.koreatech.koin.domain.callvan.service;
 
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -24,10 +25,14 @@ import in.koreatech.koin.global.concurrent.ConcurrencyGuard;
 import in.koreatech.koin.global.exception.CustomException;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class CallvanPostJoinService {
+
+    private static final long SLOW_JOIN_QUERY_NANOS = TimeUnit.MILLISECONDS.toNanos(500);
 
     private final CallvanPostRepository callvanPostRepository;
     private final CallvanParticipantRepository callvanParticipantRepository;
@@ -41,7 +46,7 @@ public class CallvanPostJoinService {
     @ConcurrencyGuard(lockName = "callvanJoin")
     public void join(Integer postId, Integer userId) {
         // 잠금 대기 중 커밋된 메시지도 읽도록 일반 조회보다 게시글 잠금을 먼저 획득한다.
-        Optional<CallvanPost> post = callvanPostRepository.findByIdWithLock(postId);
+        Optional<CallvanPost> post = findPostForJoin(postId);
         callvanRestrictionService.validateNotRestricted(userId);
         CallvanPost callvanPost = post.orElseThrow(() -> CustomException.of(ApiResponseCode.NOT_FOUND_ARTICLE));
         User user = userRepository.getById(userId);
@@ -69,7 +74,7 @@ public class CallvanPostJoinService {
             callvanParticipantRepository.save(participant);
         }
         entityManager.flush();
-        updateUserCallvanChatMessage(callvanPost.getChatRoom().getId(), userId, false);
+        restoreChatMessagesForJoin(postId, callvanPost.getChatRoom().getId(), userId);
         publishRoomChanged(callvanPost);
 
         eventPublisher.publishEvent(new CallvanParticipantJoinedEvent(callvanPost.getId(), user.getId(), user.getDisplayNickname()));
@@ -99,6 +104,37 @@ public class CallvanPostJoinService {
         entityManager.flush();
         updateUserCallvanChatMessage(callvanPost.getChatRoom().getId(), userId, true);
         publishRoomChanged(callvanPost);
+    }
+
+    private Optional<CallvanPost> findPostForJoin(Integer postId) {
+        long startedAt = System.nanoTime();
+        boolean failed = true;
+        try {
+            Optional<CallvanPost> post = callvanPostRepository.findByIdWithLock(postId);
+            failed = false;
+            return post;
+        } finally {
+            logJoinQueryTiming(postId, "post_lock", startedAt, failed);
+        }
+    }
+
+    private void restoreChatMessagesForJoin(Integer postId, Integer chatRoomId, Integer userId) {
+        long startedAt = System.nanoTime();
+        boolean failed = true;
+        try {
+            updateUserCallvanChatMessage(chatRoomId, userId, false);
+            failed = false;
+        } finally {
+            logJoinQueryTiming(postId, "chat_message_update", startedAt, failed);
+        }
+    }
+
+    private void logJoinQueryTiming(Integer postId, String step, long startedAt, boolean failed) {
+        long elapsed = System.nanoTime() - startedAt;
+        if (failed || elapsed >= SLOW_JOIN_QUERY_NANOS) {
+            log.warn("Callvan join query timing: postId={}, step={}, durationMs={}, failed={}",
+                postId, step, TimeUnit.NANOSECONDS.toMillis(elapsed), failed);
+        }
     }
 
     private void publishRoomChanged(CallvanPost post) {

@@ -14,8 +14,15 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.test.util.ReflectionTestUtils;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 
 import in.koreatech.koin.domain.callvan.model.CallvanChatMessage;
 import in.koreatech.koin.domain.callvan.model.CallvanChatRoom;
@@ -105,6 +112,27 @@ class CallvanPostJoinServiceTest {
     }
 
     @Test
+    void lockQueryTimeoutLogsItsStepAndPreservesTheException() {
+        var failure = new QueryTimeoutException("internal query details");
+        when(postRepository.findByIdWithLock(10)).thenThrow(failure);
+
+        assertQueryFailureLogged("post_lock", failure);
+
+        verifyNoInteractions(participantRepository, messageRepository, userRepository, eventPublisher);
+    }
+
+    @Test
+    void chatUpdateTimeoutLogsItsStepAndPreservesTheException() {
+        prepareJoin();
+        var failure = new QueryTimeoutException("internal query details");
+        doThrow(failure).when(messageRepository).updateIsLeftUserByChatRoomIdAndSenderId(20, 2, false);
+
+        assertQueryFailureLogged("chat_message_update", failure);
+
+        verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
     void creatorStillCannotLeave() {
         CallvanPost post = post();
         when(postRepository.getByIdWithLock(10)).thenReturn(post);
@@ -112,6 +140,28 @@ class CallvanPostJoinServiceTest {
             .isInstanceOfSatisfying(CustomException.class,
                 error -> assertThat(error.getErrorCode()).isEqualTo(ApiResponseCode.CALLVAN_POST_AUTHOR));
         verifyNoInteractions(participantRepository, messageRepository, eventPublisher);
+    }
+
+    private void assertQueryFailureLogged(String step, QueryTimeoutException failure) {
+        var logger = (Logger)LoggerFactory.getLogger(CallvanPostJoinService.class);
+        var logs = new ListAppender<ILoggingEvent>();
+        logs.start();
+        logger.addAppender(logs);
+        try {
+            assertThatThrownBy(() -> service.join(10, 2)).isSameAs(failure);
+            assertThat(logs.list)
+                .filteredOn(event -> event.getFormattedMessage().contains("step=" + step))
+                .singleElement()
+                .satisfies(event -> {
+                    assertThat(event.getLevel()).isEqualTo(Level.WARN);
+                    assertThat(event.getFormattedMessage()).matches(
+                        "Callvan join query timing: postId=10, step=" + step + ", durationMs=\\d+, failed=true");
+                    assertThat(event.getThrowableProxy()).isNull();
+                });
+        } finally {
+            logger.detachAppender(logs);
+            logs.stop();
+        }
     }
 
     private CallvanPost prepareJoin() {
