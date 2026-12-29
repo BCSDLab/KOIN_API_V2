@@ -235,6 +235,22 @@ class ArticlePublicationOrderApiTest extends AcceptanceTest {
     }
 
     @Test
+    void allBoardNavigationBreaksTiesByIdAcrossSourceAndCreationDates() throws Exception {
+        Article first = crawled(employmentBoard, "원문 날짜 게시글", "2026-10-27", true);
+        Article second = localArticle(freeBoard, "코인 게시글", false);
+        Article third = crawled(schoolBoard, "나중에 수집된 게시글", "2026-10-27", true);
+        setCreatedAt(second, "2026-10-27 00:00:00");
+
+        assertNavigation(null, List.of(third, second, first));
+
+        flushAndClear();
+        mockMvc.perform(get("/v2/articles/{id}", second.getId()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.prev_id").value(first.getId()))
+            .andExpect(jsonPath("$.next_id").value(third.getId()));
+    }
+
+    @Test
     void sharedLostItemSearchAndNavigationKeepTheirBoardAndCreationOrder() throws Exception {
         Article newer = lostItem(SEARCH_TERM + " newer lost item", "2026-10-27 12:00:00");
         Article older = lostItem(SEARCH_TERM + " older lost item", "2025-01-01 12:00:00");
