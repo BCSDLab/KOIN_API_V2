@@ -48,6 +48,8 @@ public interface ArticleRepository extends Repository<Article, Integer> {
         """;
 
     // Each date source contributes at most one candidate so the final sort only sees two rows.
+    // STRAIGHT_JOIN은 조인 순서를 ka → a로 고정해 ka의 게시일 인덱스 범위가 탐색을 주도하고,
+    // a는 기본 키 조회로만 검사하도록 한다.
     String ALL_NAVIGATION_START = """
         WITH current_publication AS (
             SELECT current_article.id, COALESCE(current_ka.registered_at, current_article.created_at) AS published_at
