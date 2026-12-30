@@ -6,12 +6,15 @@ import static org.mockito.Mockito.mock;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.sun.net.httpserver.HttpServer;
 
@@ -69,6 +72,44 @@ class S3ClientWrapperTest {
         );
 
         assertThat(disallowedUrls).allSatisfy(url -> assertThat(s3Client.isCustomDomainUrl(url)).isFalse());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {387_423, 1_795_623, 4 * 1024 * 1024})
+    void 인라인_이미지를_포함한_대용량_게시글을_끝까지_읽는다(int size) throws IOException {
+        String start = "<img src=\"data:image/png;base64,";
+        String end = "\"><p>공지사항 끝</p>";
+        int padding = size - (start + end).getBytes(StandardCharsets.UTF_8).length;
+        String html = start + "A".repeat(padding) + end;
+
+        assertThat(readContent(html.getBytes(StandardCharsets.UTF_8), false)).isEqualTo(html);
+    }
+
+    @Test
+    void 길이를_미리_알_수_없는_본문도_허용_크기를_넘으면_거부한다() {
+        byte[] oversized = new byte[4 * 1024 * 1024 + 1];
+
+        assertThatThrownBy(() -> readContent(oversized, true))
+            .isInstanceOf(KoinIllegalStateException.class)
+            .hasMessageContaining("허용 크기")
+            .hasMessageNotContaining("200 OK");
+    }
+
+    private String readContent(byte[] body, boolean chunked) throws IOException {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/content", exchange -> {
+            try (exchange) {
+                exchange.getResponseHeaders().set("Content-Type", "text/plain; charset=utf-8");
+                exchange.sendResponseHeaders(200, chunked ? 0 : body.length);
+                exchange.getResponseBody().write(body);
+            }
+        });
+        server.start();
+        try {
+            return s3Client.getContentFromUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/content");
+        } finally {
+            server.stop(0);
+        }
     }
 
     @Test
