@@ -7,6 +7,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
@@ -32,12 +33,16 @@ import in.koreatech.koin.domain.community.article.model.Board;
 import in.koreatech.koin.domain.community.article.repository.ArticleAiSummaryLogRepository;
 import in.koreatech.koin.domain.community.article.repository.ArticleAiSummaryRepository;
 import in.koreatech.koin.domain.community.article.repository.ArticleRepository;
+import in.koreatech.koin.domain.community.article.service.ArticleContentResolver;
 import in.koreatech.koin.domain.community.article.service.summary.ArticleAiSummaryProperties;
 import in.koreatech.koin.domain.community.article.service.summary.ArticleAiSummaryService;
+import in.koreatech.koin.domain.community.article.service.summary.ArticleDocumentParseClient;
 import in.koreatech.koin.domain.community.article.service.summary.ArticleSummaryContentRenderer;
 import in.koreatech.koin.domain.community.article.service.summary.ArticleSummaryFailureReasonSanitizer;
 import in.koreatech.koin.domain.community.article.service.summary.ArticleSummarySourceReader;
+import in.koreatech.koin.domain.community.article.service.summary.ArticleSummarySourceSeed;
 import in.koreatech.koin.domain.community.article.service.summary.ArticleSummaryView;
+import in.koreatech.koin.infrastructure.s3.client.S3ClientWrapper;
 import in.koreatech.koin.infrastructure.upstage.client.UpstageProperties;
 
 @ExtendWith(MockitoExtension.class)
@@ -338,8 +343,54 @@ class ArticleAiSummaryServiceTest {
         assertThat(waitingSummary.isProcessingBy("worker")).isTrue();
     }
 
+    @Test
+    void 워커가_완료한_URL_본문의_요약을_상세와_번역에서_유지하고_재접수하지_않는다() {
+        Clock clock = clockAt(9);
+        LocalDateTime now = LocalDateTime.now(clock);
+        String url = "https://static.koreatech.in/articles/content/notice.txt";
+        List<String> lines = List.of("신청 기간은 5월 20일까지입니다.");
+        var properties = new ArticleAiSummaryProperties();
+        S3ClientWrapper s3Client = mock(S3ClientWrapper.class);
+        when(s3Client.getDomainUrlPrefix()).thenReturn("https://stage-static.koreatech.in/");
+        when(s3Client.getContentFromUrl(url)).thenReturn("<p>" + lines.get(0) + "</p>");
+        var reader = new ArticleSummarySourceReader(mock(ArticleDocumentParseClient.class), properties, s3Client);
+        var service = service(clock, reader, properties);
+
+        Article article = mock(Article.class);
+        Board board = mock(Board.class);
+        when(article.getBoard()).thenReturn(board);
+        when(board.getId()).thenReturn(5);
+        when(article.getId()).thenReturn(1);
+        when(article.getUpdatedAt()).thenReturn(now);
+
+        String workerFingerprint = reader.read(ArticleSummarySourceSeed.from(article, url)).fingerprint();
+        ArticleAiSummary summary = ArticleAiSummary.waiting(
+            article, workerFingerprint, now, properties.getModel(), properties.getPromptVersion()
+        );
+        summary.markProcessing("worker", now.plusMinutes(30));
+        summary.completeSuccess(lines, workerFingerprint, now, properties.getModel(), properties.getPromptVersion(), now);
+        when(articleAiSummaryRepository.findByArticleId(1)).thenReturn(Optional.of(summary));
+        when(articleAiSummaryRepository.findIdByArticleId(1)).thenReturn(Optional.of(1));
+        when(articleAiSummaryRepository.findByIdForUpdate(1)).thenReturn(Optional.of(summary));
+
+        String detailContent = new ArticleContentResolver(s3Client).resolve(url);
+
+        assertThat(detailContent).isEqualTo(url);
+        assertThat(service.readReadySummary(article, detailContent).summaryLines()).isEqualTo(lines);
+        assertThat(service.getSummary(article, detailContent).summaryLines()).isEqualTo(lines);
+        assertThat(summary.getStatus()).isEqualTo(ArticleAiSummaryStatus.SUCCESS);
+        verifyNoInteractions(articleAiSummaryLogRepository);
+    }
+
     private ArticleAiSummaryService service(Clock clock) {
-        ArticleAiSummaryProperties properties = new ArticleAiSummaryProperties();
+        return service(clock, sourceReader, new ArticleAiSummaryProperties());
+    }
+
+    private ArticleAiSummaryService service(
+        Clock clock,
+        ArticleSummarySourceReader reader,
+        ArticleAiSummaryProperties properties
+    ) {
         properties.setEnabled(true);
         properties.setRetryBackoffMinutes(5);
         properties.setMaxRetryBackoffMinutes(60);
@@ -349,7 +400,7 @@ class ArticleAiSummaryServiceTest {
             articleAiSummaryRepository,
             articleAiSummaryLogRepository,
             articleRepository,
-            sourceReader,
+            reader,
             contentRenderer,
             new ArticleSummaryFailureReasonSanitizer(),
             properties,

@@ -34,7 +34,6 @@ import in.koreatech.koin.domain.community.article.repository.redis.HotArticleRep
 import in.koreatech.koin.domain.community.article.service.summary.ArticleAiSummaryService;
 import in.koreatech.koin.domain.community.article.service.summary.ArticleSummaryView;
 import in.koreatech.koin.global.exception.custom.KoinIllegalArgumentException;
-import in.koreatech.koin.infrastructure.s3.client.S3ClientWrapper;
 import lombok.RequiredArgsConstructor;
 
 @Service
@@ -53,7 +52,7 @@ public class ArticleService {
     private final HotArticleRepository hotArticleRepository;
     private final ArticleHitUserRepository articleHitUserRepository;
     private final Clock clock;
-    private final S3ClientWrapper s3Client;
+    private final ArticleContentResolver contentResolver;
     private final PopularKeywordTracker popularKeywordTracker;
     private final KeywordRankingManager keywordRankingManager;
     private final ArticleAiSummaryService articleAiSummaryService;
@@ -80,11 +79,7 @@ public class ArticleService {
 
     private ArticleDetail getArticleDetail(Integer boardId, Integer articleId, String publicIp) {
         Article article = articleRepository.getById(articleId);
-        String content = article.getContent();
-        String contentUrl = content == null ? null : content.trim();
-        if (s3Client.isCustomDomainUrl(contentUrl)) {
-            content = s3Client.getContentFromCustomDomainUrl(contentUrl);
-        }
+        String content = contentResolver.resolve(article.getContent());
         if (articleHitUserRepository.findByArticleIdAndPublicIp(articleId, publicIp).isEmpty()) {
             article.increaseKoinHit();
             articleHitUserRepository.save(ArticleHitUser.of(articleId, publicIp));

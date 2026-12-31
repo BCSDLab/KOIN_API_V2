@@ -22,6 +22,7 @@ import org.jsoup.nodes.Document;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
+import in.koreatech.koin.domain.community.article.service.ArticleContentResolver;
 import in.koreatech.koin.global.exception.custom.KoinIllegalStateException;
 import in.koreatech.koin.infrastructure.s3.client.S3ClientWrapper;
 import lombok.RequiredArgsConstructor;
@@ -145,7 +146,7 @@ public class ArticleSummarySourceReader {
         if (!StringUtils.hasText(url) || !url.startsWith("https://")) {
             return false;
         }
-        if (url.startsWith(s3Client.getDomainUrlPrefix())) {
+        if (ArticleContentResolver.isBatchContentUrl(url) || url.startsWith(s3Client.getDomainUrlPrefix())) {
             return true;
         }
         return properties.getAllowedContentUrlPrefixes().stream()
