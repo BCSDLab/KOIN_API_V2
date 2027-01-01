@@ -95,14 +95,21 @@ public class GraduationService {
     private static final String GENERAL_EDUCATION_COURSE_TYPE = "교양선택";
     private static final Integer SELECTIVE_EDUCATION_REQUIRED_CREDIT = 3;
 
-    @Transactional
-    @ConcurrencyGuard(lockName = "createCalculation")
-    public void createStudentCourseCalculation(Integer userId) {
+    public boolean hasGraduationAgreement(Integer userId) {
         if (detectGraduationCalculationRepository.existsByUserId(userId)) {
-            return;
+            return true;
         }
         if (studentCourseCalculationRepository.existsByUserId(userId)) {
             throw CustomException.of(ApiResponseCode.GRADUATION_INITIALIZATION_CONFLICT);
+        }
+        return false;
+    }
+
+    @Transactional
+    @ConcurrencyGuard(lockName = "createCalculation")
+    public void createStudentCourseCalculation(Integer userId) {
+        if (hasGraduationAgreement(userId)) {
+            return;
         }
 
         Student student = studentRepository.getById(userId);
