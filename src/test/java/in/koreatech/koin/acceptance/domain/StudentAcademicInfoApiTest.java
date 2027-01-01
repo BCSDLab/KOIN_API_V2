@@ -4,9 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.reset;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -87,6 +89,16 @@ class StudentAcademicInfoApiTest extends AcceptanceTest {
     }
 
     @Test
+    void 동의_상태_확인은_학점_자료를_만들거나_공유_캐시에_남기지_않는다() throws Exception {
+        mockMvc.perform(get("/graduation/agree")).andExpect(status().isUnauthorized());
+        agreementStatus().andExpect(status().isOk())
+            .andExpect(header().string("Cache-Control", "no-store"))
+            .andExpect(jsonPath("$.agreed").value(false));
+        assertThat(detectionRepository.findByUserId(student.getId())).isEmpty();
+        assertThat(calculationRepository.findAllByUserId(student.getId())).isEmpty();
+    }
+
+    @Test
     void 졸업요건_동의가_타임아웃되면_재시도로_초기화하고_이후_요청은_기존_자료를_보존한다() throws Exception {
         int userId = student.getId();
         transactionTemplate.executeWithoutResult(transaction -> {
@@ -111,7 +123,9 @@ class StudentAcademicInfoApiTest extends AcceptanceTest {
             assertThat(detectionRepository.findByUserId(userId)).isEmpty();
         });
 
+        agreementStatus().andExpect(status().isOk()).andExpect(jsonPath("$.agreed").value(false));
         agreeToGraduationCalculation().andExpect(status().isOk());
+        agreementStatus().andExpect(status().isOk()).andExpect(jsonPath("$.agreed").value(true));
         Integer calculationId = transactionTemplate.execute(transaction -> {
             List<StudentCourseCalculation> calculations = calculationRepository.findAllByUserId(userId);
             assertThat(calculations).hasSize(1);
@@ -131,6 +145,8 @@ class StudentAcademicInfoApiTest extends AcceptanceTest {
     void 초기화_표시_없이_계산_행만_있으면_동의를_거절하고_기존_자료를_보존한다() throws Exception {
         StudentCourseCalculation previous = createPreviousCalculation(false);
 
+        agreementStatus().andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("GRADUATION_INITIALIZATION_CONFLICT"));
         agreeToGraduationCalculation()
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.code").value("GRADUATION_INITIALIZATION_CONFLICT"));
@@ -143,6 +159,10 @@ class StudentAcademicInfoApiTest extends AcceptanceTest {
             });
             assertThat(detectionRepository.findByUserId(userId)).isEmpty();
         });
+    }
+
+    private ResultActions agreementStatus() throws Exception {
+        return mockMvc.perform(get("/graduation/agree").header("Authorization", "Bearer " + token));
     }
 
     private ResultActions agreeToGraduationCalculation() throws Exception {

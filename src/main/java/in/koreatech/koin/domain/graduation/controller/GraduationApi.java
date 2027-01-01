@@ -12,6 +12,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import in.koreatech.koin.domain.graduation.dto.CourseTypeLectureResponse;
 import in.koreatech.koin.domain.graduation.dto.GeneralEducationLectureResponse;
+import in.koreatech.koin.domain.graduation.dto.GraduationAgreementResponse;
 import in.koreatech.koin.domain.graduation.dto.GraduationCourseCalculationResponse;
 import in.koreatech.koin.domain.graduation.model.GeneralEducationArea;
 import in.koreatech.koin.global.auth.Auth;
@@ -25,6 +26,17 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 
 @Tag(name = "(Normal) Graduation: 졸업학점 계산기", description = "졸업학점 계산기 정보를 관리한다")
 public interface GraduationApi {
+
+    @Operation(summary = "내 졸업학점 계산 동의 상태 조회", description = "학점 계산이나 초기화 없이 본인의 동의 여부만 확인합니다.")
+    @SecurityRequirement(name = "Jwt Authentication")
+    @ApiResponses({
+        @ApiResponse(responseCode = "200"),
+        @ApiResponse(responseCode = "401"),
+        @ApiResponse(responseCode = "403"),
+        @ApiResponse(responseCode = "409", description = "계산 자료는 있지만 초기화 표시가 없음")
+    })
+    @GetMapping("/graduation/agree")
+    ResponseEntity<GraduationAgreementResponse> getGraduationAgreement(@Auth(permit = {STUDENT}) Integer userId);
 
     @ApiResponses(
         value = {
