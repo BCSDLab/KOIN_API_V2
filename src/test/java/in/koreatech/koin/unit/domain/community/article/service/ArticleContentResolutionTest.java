@@ -94,6 +94,21 @@ class ArticleContentResolutionTest {
     }
 
     @Test
+    void 공개_공지_R2_본문만_조회하고_첨부와_잘못된_주소는_요청하지_않는다() {
+        String host = "https://koin-notice-batch.bcsdlab.workers.dev";
+        String path = "/articles/content/board_6/" + "b".repeat(64) + ".txt";
+        String stageUrl = host.replace("batch.", "batch-stage.") + path;
+        assertThat(resolver.resolve(host + path)).isEqualTo(HTML);
+        assertThat(resolver.resolve(stageUrl)).isEqualTo(HTML);
+        for (String other : List.of(host + path + "?debug", host + path.replace("board_6", "board_8"),
+            host + path.replace("content", "attachments"), host + ".example.com" + path,
+            host + path.replace("bb", "b"), host + "/runs/1/5.json", host + "/../" + path)) {
+            assertThat(resolver.resolve(other)).isEqualTo(other);
+        }
+        assertThat(requests).containsExactly(host + path, stageUrl);
+    }
+
+    @Test
     void 같은_호스트에서_설정된_경로_제한을_우회하지_않는다() {
         var restricted = new ArticleContentResolver(client("https://static.koreatech.in/uploads/"));
         assertThat(restricted.resolve(LEGACY_URL)).isEqualTo(LEGACY_URL);

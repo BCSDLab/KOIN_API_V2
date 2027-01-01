@@ -298,6 +298,19 @@ class ArticleSummarySourceReaderTest {
     }
 
     @Test
+    void 공개_공지_Worker의_본문을_요약_원문으로_읽는다() {
+        S3ClientWrapper s3Client = mock(S3ClientWrapper.class);
+        String url = "https://koin-notice-batch.bcsdlab.workers.dev/articles/content/board_7/"
+            + "a".repeat(64) + ".txt";
+        when(s3Client.getContentFromUrl(url)).thenReturn("<div>학사 일정 변경</div>");
+        var reader = new ArticleSummarySourceReader(new FakeDocumentParseClient(), new ArticleAiSummaryProperties(),
+            s3Client);
+        var seed = new ArticleSummarySourceSeed(1, "학사 공지", url, "학사팀",
+            LocalDate.of(2026, 12, 31), LocalDateTime.of(2026, 12, 31, 10, 0), List.of());
+        assertThat(reader.read(seed).contentText()).isEqualTo("학사 일정 변경");
+    }
+
+    @Test
     void 이미_가져온_HTML은_요약_fingerprint_계산에서_다시_조회하지_않는다() {
         S3ClientWrapper s3Client = mock(S3ClientWrapper.class);
         var reader = new ArticleSummarySourceReader(new FakeDocumentParseClient(), new ArticleAiSummaryProperties(), s3Client);
