@@ -263,9 +263,9 @@ public class NoticeIngestService {
         Map<String, StoredAttachment> stored = new HashMap<>();
         jdbc.query("""
             SELECT id, hash, name, url, is_deleted FROM article_attachments
-            WHERE article_id = ? LIMIT 1001
+            WHERE article_id = ? LIMIT 10001
             """, rs -> {
-                if (stored.size() >= 1000) {
+                if (stored.size() >= 10_000) {
                     throw invalid();
                 }
                 String hash = HexFormat.of().formatHex(rs.getBytes("hash"));
