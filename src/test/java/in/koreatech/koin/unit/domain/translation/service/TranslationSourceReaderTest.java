@@ -5,6 +5,8 @@ import static org.mockito.Mockito.*;
 
 import java.util.Optional;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -36,6 +38,7 @@ class TranslationSourceReaderTest {
     @Mock LostItemArticleRepository lostItemArticleRepository;
     @Mock ArticleAiSummaryService summaryService;
     @Mock ArticleContentResolver articleContentResolver;
+    @Mock D1NoticeArticleClient d1NoticeArticleClient;
     @Mock TeamRecruitmentRepository recruitmentRepository;
     @Mock LostItemChatRoomInfoRepository lostItemRoomRepository;
     @Mock LostItemChatUserBlockService blockService;
@@ -94,6 +97,38 @@ class TranslationSourceReaderTest {
         assertThat(document.selectFirst("style").data()).isEqualTo(".notice{color:red}");
         assertThat(document.selectFirst("script").data()).isEqualTo("doNotTranslate()");
         assertThat(document.selectFirst("p").text()).contains("<img src=x onerror=alert(1)>");
+    }
+
+    @Test
+    void d1ArticleAndSummaryUsePublicSourceWithoutLegacyRepository() throws Exception {
+        int id = 1_000_000_001;
+        var payload = new ObjectMapper().readTree("""
+            {"id":1000000001,"board_id":5,"content":"<p>학교 공지</p>",
+             "ai_summary":{"status":"SUCCESS","items":[{"icon":"📅","text":"신청은 내일까지"}]}}
+            """);
+        when(d1NoticeArticleClient.get(id)).thenReturn(payload);
+
+        var content = reader.load(TranslationResource.article(TranslationType.ARTICLE_CONTENT, id), null);
+        assertThat(content.data()).isEqualTo(TranslationSourceFields.message("<p>학교 공지</p>"));
+        assertThat(content.texts()).containsEntry("text_0", "학교 공지");
+
+        var summary = reader.load(TranslationResource.article(TranslationType.ARTICLE_SUMMARY, id), null);
+        assertThat(summary.version()).isEqualTo(TranslationSourceVersion.of(
+            TranslationSourceFields.summary(java.util.List.of(
+                java.util.Map.of("icon", "📅", "text", "신청은 내일까지")))));
+        assertThat(summary.texts()).containsEntry("item_0", "신청은 내일까지");
+        verifyNoInteractions(articleRepository, summaryService, articleContentResolver);
+    }
+
+    @Test
+    void d1SummaryNotReadyDoesNotTranslate() throws Exception {
+        int id = 1_000_000_002;
+        when(d1NoticeArticleClient.get(id)).thenReturn(new ObjectMapper().readTree("""
+            {"id":1000000002,"board_id":6,"content":"본문","ai_summary":{"status":"PENDING","items":[]}}
+            """));
+        var source = reader.load(TranslationResource.article(TranslationType.ARTICLE_SUMMARY, id), null);
+        assertThat(source.unavailableReason()).isEqualTo(TranslationReason.SOURCE_NOT_READY);
+        verifyNoInteractions(articleRepository);
     }
 
     @Test

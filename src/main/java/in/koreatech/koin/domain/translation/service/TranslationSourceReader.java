@@ -3,9 +3,12 @@ package in.koreatech.koin.domain.translation.service;
 import static in.koreatech.koin.domain.community.article.service.ArticleService.LOST_ITEM_BOARD_ID;
 import static in.koreatech.koin.global.code.ApiResponseCode.*;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+
+import com.fasterxml.jackson.databind.JsonNode;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -52,6 +55,7 @@ public class TranslationSourceReader {
     private final LostItemArticleRepository lostItemArticleRepository;
     private final ArticleAiSummaryService summaryService;
     private final ArticleContentResolver articleContentResolver;
+    private final D1NoticeArticleClient d1NoticeArticleClient;
     private final TeamRecruitmentRepository recruitmentRepository;
     private final LostItemChatRoomInfoRepository lostItemRoomRepository;
     private final LostItemChatUserBlockService blockService;
@@ -93,11 +97,22 @@ public class TranslationSourceReader {
     }
 
     private TranslationSource articleContent(TranslationResource resource) {
-        var article = articleRepository.getById(integerId(resource));
-        String content = articleContentResolver.resolve(article.getContent());
+        int id = integerId(resource);
+        var article = id >= 1_000_000_000 ? null : articleRepository.getById(id);
+        String content = article == null || (article.getKoreatechArticle() != null
+            && d1NoticeArticleClient.ownsBoard(article.getBoard().getId()))
+            ? requiredText(d1NoticeArticleClient.get(id).path("content"))
+            : articleContentResolver.resolve(article.getContent());
         var texts = ArticleHtmlTranslation.texts(content);
         return TranslationSource.of(resource, TranslationSourceFields.message(content), texts,
             texts.isEmpty() ? TranslationReason.UNSUPPORTED_CONTENT : null);
+    }
+
+    private static String requiredText(JsonNode value) {
+        if (!value.isTextual()) {
+            throw CustomException.of(TRANSLATION_SOURCE_NOT_FOUND);
+        }
+        return value.textValue();
     }
 
     private TranslationSource comment(TranslationResource resource) {
@@ -231,20 +246,43 @@ public class TranslationSourceReader {
     }
 
     private TranslationSource summary(TranslationResource resource) {
-        var article = articleRepository.getById(integerId(resource));
+        int id = integerId(resource);
+        var article = id >= 1_000_000_000 ? null : articleRepository.getById(id);
+        if (article == null || (article.getKoreatechArticle() != null
+            && d1NoticeArticleClient.ownsBoard(article.getBoard().getId()))) {
+            JsonNode summary = d1NoticeArticleClient.get(id).path("ai_summary");
+            if (!summary.isObject() || !summary.path("status").isTextual()) {
+                throw CustomException.of(TRANSLATION_SOURCE_NOT_FOUND);
+            }
+            var items = new ArrayList<Map<String, Object>>();
+            JsonNode values = summary.path("items");
+            if (!values.isArray()) {
+                throw CustomException.of(TRANSLATION_SOURCE_NOT_FOUND);
+            }
+            for (JsonNode value : values) {
+                items.add(Map.of("icon", requiredText(value.path("icon")),
+                    "text", requiredText(value.path("text"))));
+            }
+            return summarySource(resource, items, "SUCCESS".equals(summary.path("status").textValue()));
+        }
         String content = articleContentResolver.resolve(article.getContent());
         var response = ArticleAiSummaryResponse.from(summaryService.readReadySummary(article, content));
         var items = response.items().stream()
             .map(item -> Map.<String, Object>of("icon", item.icon(), "text", item.text())).toList();
+        return summarySource(resource, items, response.status() == ArticleAiSummaryResponse.Status.SUCCESS);
+    }
+
+    private TranslationSource summarySource(TranslationResource resource, java.util.List<Map<String, Object>> items,
+        boolean ready) {
         Map<String, String> texts = new LinkedHashMap<>();
-        for (int i = 0; i < response.items().size(); i++) {
-            String text = response.items().get(i).text();
+        for (int i = 0; i < items.size(); i++) {
+            String text = (String)items.get(i).get("text");
             if (hasLetters(text)) {
                 texts.put("item_" + i, text);
             }
         }
-        TranslationReason reason = response.status() != ArticleAiSummaryResponse.Status.SUCCESS
-            ? TranslationReason.SOURCE_NOT_READY : texts.isEmpty() ? TranslationReason.UNSUPPORTED_CONTENT : null;
+        TranslationReason reason = !ready ? TranslationReason.SOURCE_NOT_READY
+            : texts.isEmpty() ? TranslationReason.UNSUPPORTED_CONTENT : null;
         return TranslationSource.of(resource, TranslationSourceFields.summary(items), texts, reason);
     }
 

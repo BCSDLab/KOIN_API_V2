@@ -132,6 +132,22 @@ public class KeywordServiceTest {
     }
 
     @Test
+    void d1NoticeMatchesSuppliedTitleWithoutReadingOrWritingArticleTable() {
+        when(keywordExtractor.matchKeywords("장학금 안내", KOREATECH)).thenReturn(List.of("장학금"));
+        when(articleKeywordUserMatcher.findKeywordsByUserId(KOREATECH, List.of("장학금")))
+            .thenReturn(Map.of(7, "장학금"));
+
+        keywordService.sendKeywordNotification(1_000_000_001, 6, "장학금 안내");
+
+        ArgumentCaptor<KoreatechArticleKeywordEvent> events = ArgumentCaptor.forClass(
+            KoreatechArticleKeywordEvent.class);
+        verify(eventPublisher).publishEvent(events.capture());
+        assertThat(events.getValue().articleId()).isEqualTo(1_000_000_001);
+        assertThat(events.getValue().boardId()).isEqualTo(6);
+        verifyNoInteractions(articleRepository);
+    }
+
+    @Test
     void 여러_게시글_중_매칭된_사용자가_있는_게시글만_이벤트를_발행한다() {
         KeywordNotificationRequest request = new KeywordNotificationRequest(Set.of(1, 2, 3));
         ArticleSummary unmatchedArticle = new ArticleSummary(1, 4, "일반 공지입니다");

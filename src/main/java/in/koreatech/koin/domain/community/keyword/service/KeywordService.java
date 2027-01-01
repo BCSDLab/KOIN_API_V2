@@ -154,27 +154,22 @@ public class KeywordService {
     public void sendKeywordNotification(KeywordNotificationRequest request) {
         Set<Integer> updateNotificationIds = request.updateNotification();
         List<ArticleSummary> articleSummaries = articleRepository.findAllSummariesByIdIn(updateNotificationIds);
+        for (ArticleSummary article : articleSummaries) {
+            sendKeywordNotification(article.id(), article.boardId(), article.title());
+        }
+    }
 
-        for (ArticleSummary articleSummary : articleSummaries) {
-            List<String> matchedKeywords = keywordExtractor.matchKeywords(articleSummary.title(), KeywordCategory.KOREATECH);
-            if (matchedKeywords.isEmpty()) {
-                continue;
-            }
-
-            Map<Integer, String> keywordByUserId = articleKeywordUserMatcher.findKeywordsByUserId(
-                KeywordCategory.KOREATECH,
-                matchedKeywords
-            );
-            if (keywordByUserId.isEmpty()) {
-                continue;
-            }
-
-            eventPublisher.publishEvent(KoreatechArticleKeywordEvent.of(
-                articleSummary.id(),
-                articleSummary.boardId(),
-                articleSummary.title(),
-                keywordByUserId
-            ));
+    /** Match a D1-owned article without consulting or writing the legacy article table. */
+    public void sendKeywordNotification(int id, int boardId, String title) {
+        List<String> matchedKeywords = keywordExtractor.matchKeywords(title, KeywordCategory.KOREATECH);
+        if (matchedKeywords.isEmpty()) {
+            return;
+        }
+        Map<Integer, String> keywordByUserId = articleKeywordUserMatcher.findKeywordsByUserId(
+            KeywordCategory.KOREATECH, matchedKeywords
+        );
+        if (!keywordByUserId.isEmpty()) {
+            eventPublisher.publishEvent(KoreatechArticleKeywordEvent.of(id, boardId, title, keywordByUserId));
         }
     }
 
