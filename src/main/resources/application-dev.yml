@@ -2,3 +2,8 @@ auth:
   web:
     shared-cookie-domain: ${WEB_AUTH_SHARED_COOKIE_DOMAIN:stage.koreatech.in}
     cookie-name-prefix: ${WEB_AUTH_COOKIE_NAME_PREFIX:koin-stage-web}
+
+notice:
+  ingest:
+    origin: https://koin-notice-batch-stage.bcsdlab.workers.dev
+    token-sha256: '19b20a89f41e8e3b02dbd889437b5a33da4a28be9421335e239cc131fc083e7a'
