@@ -59,7 +59,8 @@ class NoticeIngestMySqlTest {
         Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").load().migrate();
         db = new JdbcTemplate(dataSource);
         transaction = new TransactionTemplate(new JdbcTransactionManager(dataSource));
-        db.update("INSERT INTO boards(id,name,is_notice) VALUES (5,'일반공지',1),(6,'장학공지',1),(7,'학사공지',1)");
+        db.update("INSERT INTO boards(id,name,is_notice) VALUES (5,'일반공지',1),(6,'장학공지',1),(7,'학사공지',1),"
+            + "(8,'취업공지',1),(12,'현장실습공지',1),(13,'학생생활',0)");
     }
 
     @BeforeEach
@@ -157,6 +158,63 @@ class NoticeIngestMySqlTest {
     }
 
     @Test
+    void 비공개_게시판의_원본_URL과_본문주소와_알림여부를_저장한다() {
+        apply(snapshot(8, 245));
+        apply(snapshot(12, 364));
+        apply(snapshot(13, 54914));
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM new_articles", Integer.class)).isEqualTo(3);
+        assertThat(db.queryForObject("SELECT content FROM new_articles WHERE board_id=8", String.class))
+            .isEqualTo(ORIGIN + "/articles/content/board_8/" + "a".repeat(64) + ".txt");
+        assertThat(db.queryForObject("SELECT url FROM new_koreatech_articles WHERE portal_num=245", String.class))
+            .isEqualTo("https://job.koreatech.ac.kr/Community/Notice/NoticeView.aspx?nnum=245");
+        assertThat(db.queryForObject("SELECT url FROM new_koreatech_articles WHERE portal_num=364", String.class))
+            .isEqualTo("https://portal.koreatech.ac.kr/ctt/bb/bulletin?b=151&ls=60&ln=1&dm=r&p=364");
+        assertThat(db.queryForObject("SELECT url FROM new_koreatech_articles WHERE portal_num=54914", String.class))
+            .isEqualTo("https://portal.koreatech.ac.kr/ctt/bb/bulletin?b=21&ls=60&ln=1&dm=r&p=54914");
+        assertThat(db.queryForList("SELECT is_notice FROM new_articles ORDER BY board_id", Boolean.class))
+            .containsExactly(true, true, false);
+    }
+
+    @Test
+    void 취업공지_첨부와_빈_목록과_소급_철회_경계를_검증한다() {
+        ObjectNode job = snapshot(8, 245);
+        ((ObjectNode)job.get("articles").get(0)).withArray("attachments").addObject()
+            .put("name", "공고.pdf").put("sha256", "b".repeat(64))
+            .put("url", "https://job.koreatech.ac.kr/App/System/Common/DownLoadAction.aspx?fN=OCe%2bX%2fY%3d");
+        assertThat(apply(job).created()).hasSize(1);
+        assertThat(db.queryForObject("SELECT url FROM article_attachments", String.class))
+            .isEqualTo("https://job.koreatech.ac.kr/App/System/Common/DownLoadAction.aspx?fN=OCe%2bX%2fY%3d");
+
+        var empty = JSON.createObjectNode().put("boardId", 8).put("observedAt", CLOCK.millis());
+        empty.putArray("withdrawn");
+        empty.putArray("articles");
+        assertThat(apply(empty).accepted()).isZero();
+
+        db.update("INSERT INTO new_articles(id,board_id,title,content,hit,is_notice) VALUES (900,8,'옛 글','본문',0,1)");
+        db.update("""
+            INSERT INTO new_koreatech_articles(article_id,author,url,portal_num,registered_at)
+            VALUES (900,'취업팀','old',1,'2026-09-27 23:59:59')
+            """);
+        db.update("INSERT INTO new_articles(id,board_id,title,content,hit,is_notice) VALUES (901,8,'새 글','본문',0,1)");
+        db.update("""
+            INSERT INTO new_koreatech_articles(article_id,author,url,portal_num,registered_at)
+            VALUES (901,'취업팀','new',2,'2026-09-28 00:00:00')
+            """);
+        ObjectNode candidates = JSON.createObjectNode().put("boardId", 8);
+        candidates.putArray("posts").add(245);
+        assertThat(service.candidates(candidates).posts()).containsExactly(2);
+        ObjectNode noPosts = JSON.createObjectNode().put("boardId", 8);
+        noPosts.putArray("posts");
+        assertThat(service.candidates(noPosts).posts()).containsExactly(245, 2);
+
+        ObjectNode wrong = snapshot(8, 246);
+        ((ObjectNode)wrong.get("articles").get(0)).withArray("attachments").addObject()
+            .put("name", "공고.pdf").put("sha256", "c".repeat(64))
+            .put("url", "https://portal.koreatech.ac.kr/ctt/bb/bulletin?b=14&p=246&a=fd&fs=1");
+        assertThatThrownBy(() -> apply(wrong)).isInstanceOf(CustomException.class);
+    }
+
+    @Test
     void 유효하지_않은_요청은_어떤_게시판도_변경하지_않는다() {
         ObjectNode duplicate = snapshot(5, 1);
         duplicate.withArray("articles").add(duplicate.get("articles").get(0));
@@ -165,7 +223,7 @@ class NoticeIngestMySqlTest {
         ObjectNode foreign = snapshot(6, 1);
         ((ObjectNode)foreign.get("articles").get(0)).withArray("attachments").addObject().put("name", "신청서")
             .put("sha256", "b".repeat(64)).put("url", "https://portal.koreatech.ac.kr/ctt/bb/bulletin?b=14&p=1&a=fd&fs=1");
-        for (var bad : List.of(snapshot(8, 1), snapshot(5, 1).put("observedAt", 0), duplicate, overlap, foreign)) {
+        for (var bad : List.of(snapshot(9, 1), snapshot(5, 1).put("observedAt", 0), duplicate, overlap, foreign)) {
             assertThatThrownBy(() -> apply(bad)).isInstanceOf(CustomException.class);
         }
         assertThat(db.queryForObject("SELECT COUNT(*) FROM new_articles", Integer.class)).isZero();
