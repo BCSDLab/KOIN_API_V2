@@ -36,6 +36,7 @@ import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import in.koreatech.koin.domain.organization.repository.OrganizationRepository;
 import in.koreatech.koin.domain.owner.repository.OwnerRepository;
 import in.koreatech.koin.domain.student.repository.StudentRepository;
 import in.koreatech.koin.domain.student.model.Student;
@@ -684,7 +685,8 @@ class TeamRecruitmentUserWithdrawalTest {
                 ),
                 repositories.getRepository(TeamRecruitmentOutboxEventRepository.class)
             ),
-            repositories.getRepository(TeamRecruitmentUserLockRepository.class)
+            repositories.getRepository(TeamRecruitmentUserLockRepository.class),
+            mock(OrganizationRepository.class)
         );
     }
 

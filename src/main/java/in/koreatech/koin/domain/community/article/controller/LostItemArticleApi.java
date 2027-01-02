@@ -125,6 +125,8 @@ public interface LostItemArticleApi {
         - `is_council` 필드 제거
         - `organization` 객체 추가 (단체 정보)
           - 일반 유저 게시글인 경우 `organization: null`
+        - `pickup_guide`: 작성자 단체가 수령 안내 표시를 켰을 때만 내려갑니다. 표시하지 않을 때는 null입니다.
+          - 안내 표시 여부는 `organization`이 아니라 `pickup_guide`로 판단합니다.
         """)
     @GetMapping("/lost-item/v2/{id}")
     ResponseEntity<LostItemArticleResponseV2> getLostItemArticleV2(
