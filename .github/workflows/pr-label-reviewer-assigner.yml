@@ -13,6 +13,8 @@ jobs:
         uses: michalvankodev/copy-issue-labels@v1.3.0
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
+          custom-keywords: |
+            refs
 
       # 2. 브랜치 접두사에 따른 자동 라벨링
       - name: Branch Prefix Labeler
