@@ -4,6 +4,7 @@ auth:
     cookie-name-prefix: ${WEB_AUTH_COOKIE_NAME_PREFIX:koin-web}
 
 notice:
+  d1-owner: true
   ingest:
     notifications: true
     token-sha256: 'c2eaf0991b2343f89d7f239c50265f1ee4b077e69adfdcf190febdfc53e8416d'

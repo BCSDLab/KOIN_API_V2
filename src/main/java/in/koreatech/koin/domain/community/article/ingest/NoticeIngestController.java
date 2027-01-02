@@ -15,6 +15,7 @@ import lombok.RequiredArgsConstructor;
 public class NoticeIngestController {
 
     private final NoticeIngestService service;
+    private final NoticeKeywordBatchService keywordBatchService;
 
     @PostMapping("/internal/notice-batch/candidates")
     public NoticeIngestService.CandidatesResponse candidates(@RequestBody JsonNode request) {
@@ -24,5 +25,10 @@ public class NoticeIngestController {
     @PostMapping("/internal/notice-batch/snapshot")
     public NoticeIngestService.SnapshotResponse snapshot(@RequestBody JsonNode request) {
         return service.snapshot(request);
+    }
+
+    @PostMapping("/internal/notice-batch/keywords")
+    public NoticeKeywordBatchService.AcceptedResponse keywords(@RequestBody JsonNode request) {
+        return keywordBatchService.accept(request);
     }
 }
