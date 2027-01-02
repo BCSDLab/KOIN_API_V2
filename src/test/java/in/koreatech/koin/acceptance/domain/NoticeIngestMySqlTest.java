@@ -176,6 +176,36 @@ class NoticeIngestMySqlTest {
     }
 
     @Test
+    void 게시판_공지_설정을_등록과_재수집에_반영한다() {
+        try {
+            db.update("UPDATE boards SET is_notice=1 WHERE id=13");
+            apply(snapshot(13, 42));
+            assertThat(db.queryForObject("SELECT is_notice FROM new_articles", Boolean.class)).isTrue();
+            db.update("UPDATE boards SET is_notice=0 WHERE id=13");
+            assertThat(apply(snapshot(13, 42)).created()).isEmpty();
+            assertThat(db.queryForObject("SELECT is_notice FROM new_articles", Boolean.class)).isFalse();
+        } finally {
+            db.update("UPDATE boards SET is_notice=0 WHERE id=13");
+        }
+    }
+
+    @Test
+    void 취업공지_파일명의_특수문자를_보존하되_단일_fN만_허용한다() {
+        String prefix = "https://job.koreatech.ac.kr/App/System/Common/DownLoadAction.aspx?fN=";
+        ObjectNode job = snapshot(8, 246);
+        ObjectNode file = ((ObjectNode)job.get("articles").get(0)).withArray("attachments").addObject()
+            .put("name", "공고.pdf").put("sha256", "c".repeat(64));
+        for (String invalid : List.of("", "%20+", "a&fN=b", "a&other=b", "a#fragment", "%xx", "a\nb")) {
+            file.put("url", prefix + invalid);
+            assertThatThrownBy(() -> apply(job)).isInstanceOf(CustomException.class);
+        }
+        String url = prefix + "folder/(2027)/A%2BB%26C==";
+        file.put("url", url);
+        assertThat(apply(job).created()).hasSize(1);
+        assertThat(db.queryForObject("SELECT url FROM article_attachments", String.class)).isEqualTo(url);
+    }
+
+    @Test
     void 취업공지_첨부와_빈_목록과_소급_철회_경계를_검증한다() {
         ObjectNode job = snapshot(8, 245);
         ((ObjectNode)job.get("articles").get(0)).withArray("attachments").addObject()
