@@ -194,6 +194,23 @@ class LostItemPickupSettingsApiTest extends AcceptanceTest {
     }
 
     @Test
+    void 같은_값으로_다시_저장해도_정상_응답한다() throws Exception {
+        User account = createAccount("pickup-same-value");
+        registerOrganization(account, false);
+
+        saveSettings(account, """
+            {"enabled":true,"pickup_location":"본관","pickup_hours":"평일","additional_note":"학생증 지참"}
+            """).andExpect(status().isOk());
+
+        saveSettings(account, """
+            {"enabled":true,"pickup_location":"본관","pickup_hours":"평일","additional_note":"학생증 지참"}
+            """).andExpect(status().isOk())
+            .andExpect(content().json("""
+                {"enabled":true,"pickup_location":"본관","pickup_hours":"평일","additional_note":"학생증 지참"}
+                """, true));
+    }
+
+    @Test
     void 비로그인_요청은_조회와_저장을_할_수_없다() throws Exception {
         mockMvc.perform(get(PATH)).andExpect(status().isUnauthorized());
         mockMvc.perform(put(PATH).contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":false}"))

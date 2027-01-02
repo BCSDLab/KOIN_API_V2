@@ -15,6 +15,7 @@ public interface OrganizationRepository extends Repository<Organization, Integer
 
     boolean existsByUserIdAndIsDeletedFalse(Integer userId);
 
+    // 엔티티 수정 대신 네이티브 UPDATE: 저장과 단체 삭제가 겹칠 때 스냅샷 엔티티가 삭제를 되돌리지 않도록 is_deleted 조건을 같이 검사한다.
     @Modifying
     @Query(value = """
         UPDATE organizations
