@@ -594,6 +594,7 @@ class WebAuthApiTest extends AcceptanceTest {
             .andExpect(jsonPath("$.user_type").value("GENERAL"))
             .andExpect(jsonPath("$.login_id").value("web-test"))
             .andExpect(jsonPath("$.anonymous_nickname").exists())
+            .andExpect(jsonPath("$.can_manage_lost_item_pickup").value(false))
             .andExpect(jsonPath("$.student_number").doesNotExist())
             .andExpect(jsonPath("$.major").doesNotExist());
     }

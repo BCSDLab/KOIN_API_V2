@@ -49,6 +49,9 @@ public record LostItemArticleResponseV2(
     @Schema(description = "단체 정보 (일반 유저인 경우 null)", requiredMode = NOT_REQUIRED)
     InnerOrganizationResponse organization,
 
+    @Schema(description = "작성자 단체의 수령 안내. 미등록 단체이거나 표시가 꺼져 있으면 null", nullable = true)
+    InnerPickupGuideResponse pickupGuide,
+
     @Schema(description = "내 게시글 여부", example = "true", requiredMode = NOT_REQUIRED)
     Boolean isMine,
 
@@ -90,6 +93,8 @@ public record LostItemArticleResponseV2(
             article.getContent(),
             article.getAuthor(),
             organization != null ? InnerOrganizationResponse.from(organization) : null,
+            organization != null && organization.isLostItemPickupEnabled()
+                ? InnerPickupGuideResponse.from(organization) : null,
             isMine,
             lostItemArticle.getIsFound(),
             lostItemArticle.getImages().stream()
@@ -115,6 +120,26 @@ public record LostItemArticleResponseV2(
             return new InnerOrganizationResponse(
                 organization.getName(),
                 organization.getLocation()
+            );
+        }
+    }
+
+    @JsonNaming(value = SnakeCaseStrategy.class)
+    public record InnerPickupGuideResponse(
+        @Schema(description = "수령 장소", example = "학생회관 320호")
+        String pickupLocation,
+
+        @Schema(description = "수령 가능 시간", example = "평일 09:00~16:00")
+        String pickupHours,
+
+        @Schema(description = "추가 안내", nullable = true, example = "학생증을 지참해 주세요.")
+        String additionalNote
+    ) {
+        private static InnerPickupGuideResponse from(Organization organization) {
+            return new InnerPickupGuideResponse(
+                organization.getLostItemPickupLocation(),
+                organization.getLostItemPickupHours(),
+                organization.getLostItemPickupAdditionalNote()
             );
         }
     }

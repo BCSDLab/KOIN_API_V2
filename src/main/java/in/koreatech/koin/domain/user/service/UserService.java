@@ -17,6 +17,7 @@ import in.koreatech.koin.common.event.UserDeleteEvent;
 import in.koreatech.koin.common.event.UserMarketingAgreementEvent;
 import in.koreatech.koin.common.event.UserRegisterEvent;
 import in.koreatech.koin.admin.abtest.useragent.UserAgentInfo;
+import in.koreatech.koin.domain.organization.repository.OrganizationRepository;
 import in.koreatech.koin.domain.owner.repository.OwnerRepository;
 import in.koreatech.koin.domain.student.repository.StudentRepository;
 import in.koreatech.koin.domain.team.recruitment.service.TeamRecruitmentWithdrawalService;
@@ -63,6 +64,7 @@ public class UserService {
     private final PasswordEncoder passwordEncoder;
     private final TeamRecruitmentWithdrawalService teamRecruitmentWithdrawalService;
     private final TeamRecruitmentUserLockRepository teamRecruitmentUserLockRepository;
+    private final OrganizationRepository organizationRepository;
 
     public UserResponse getUser(Integer userId) {
         User user = userRepository.getById(userId);
@@ -72,11 +74,12 @@ public class UserService {
     /** 회원 유형과 무관한 내 정보. 학생·총학생회는 학생 정보(학번·전공)를 포함한다. */
     public UserProfileResponse getProfile(Integer userId) {
         User user = userRepository.getById(userId);
+        boolean canManageLostItemPickup = organizationRepository.existsByUserIdAndIsDeletedFalse(userId);
         if (user.isKoinStudent()) {
             Student student = studentRepository.getById(userId);
-            return UserProfileResponse.from(student);
+            return UserProfileResponse.from(student, canManageLostItemPickup);
         }
-        return UserProfileResponse.from(user);
+        return UserProfileResponse.from(user, canManageLostItemPickup);
     }
 
     public UserLanguageResponse getLanguage(Integer userId) {

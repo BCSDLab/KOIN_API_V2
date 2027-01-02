@@ -41,19 +41,22 @@ public record UserProfileResponse(
     String studentNumber,
 
     @Schema(description = "전공(학부). 학생·총학생회만 존재합니다.", example = "컴퓨터공학부", nullable = true)
-    String major
+    String major,
+
+    @Schema(description = "분실물 수령 안내 설정 가능 여부", example = "false")
+    boolean canManageLostItemPickup
 ) {
 
-    public static UserProfileResponse from(User user) {
-        return of(user, null, null);
+    public static UserProfileResponse from(User user, boolean canManageLostItemPickup) {
+        return of(user, null, null, canManageLostItemPickup);
     }
 
-    public static UserProfileResponse from(Student student) {
+    public static UserProfileResponse from(Student student, boolean canManageLostItemPickup) {
         String major = student.getDepartment() == null ? null : student.getDepartment().getName();
-        return of(student.getUser(), student.getStudentNumber(), major);
+        return of(student.getUser(), student.getStudentNumber(), major, canManageLostItemPickup);
     }
 
-    private static UserProfileResponse of(User user, String studentNumber, String major) {
+    private static UserProfileResponse of(User user, String studentNumber, String major, boolean canManageLostItemPickup) {
         return new UserProfileResponse(
             user.getId(),
             user.getLoginId(),
@@ -65,7 +68,8 @@ public record UserProfileResponse(
             user.getPhoneNumber(),
             user.getUserType(),
             studentNumber,
-            major
+            major,
+            canManageLostItemPickup
         );
     }
 }

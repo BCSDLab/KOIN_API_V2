@@ -23,6 +23,7 @@ import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import in.koreatech.koin.domain.organization.repository.OrganizationRepository;
 import in.koreatech.koin.domain.owner.repository.OwnerRepository;
 import in.koreatech.koin.domain.student.repository.StudentRepository;
 import in.koreatech.koin.domain.team.recruitment.service.TeamRecruitmentWithdrawalService;
@@ -232,7 +233,8 @@ class UserWithdrawalMigrationTest {
                 mock(JwtProvider.class),
                 mock(PasswordEncoder.class),
                 mock(TeamRecruitmentWithdrawalService.class),
-                mock(TeamRecruitmentUserLockRepository.class)
+                mock(TeamRecruitmentUserLockRepository.class),
+                mock(OrganizationRepository.class)
             );
             session.beginTransaction();
             try {

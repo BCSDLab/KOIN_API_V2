@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.Optional;
@@ -13,8 +14,11 @@ import java.util.Optional;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import in.koreatech.koin.acceptance.AcceptanceTest;
@@ -49,6 +53,9 @@ public class StudentApiTest extends AcceptanceTest {
 
     @Autowired
     private TransactionTemplate transactionTemplate;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @Autowired
     private UserAcceptanceFixture userFixture;
@@ -135,9 +142,29 @@ public class StudentApiTest extends AcceptanceTest {
                     "nickname": "준호",
                     "phone_number": "01012345678",
                     "student_number": "2019136135",
-                    "user_type": "STUDENT"
+                    "user_type": "STUDENT",
+                    "can_manage_lost_item_pickup": false
                 }
                 """));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void 등록된_단체가_삭제되지_않았을_때만_수령_안내를_설정할_수_있다(boolean deleted) throws Exception {
+        Department department = departmentFixture.컴퓨터공학부();
+        Student student = userFixture.준호_학생(department, null);
+        User user = student.getUser();
+        jdbcTemplate.update(
+            """
+                INSERT INTO organizations (user_id, name, location, is_deleted, created_at, updated_at)
+                VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """,
+            user.getId(), "테스트 단체", "학생회관", deleted
+        );
+
+        mockMvc.perform(get("/v3/users/me").header("Authorization", "Bearer " + userFixture.getToken(user)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.can_manage_lost_item_pickup").value(!deleted));
     }
 
     @Test
