@@ -18,12 +18,12 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import in.koreatech.koin.domain.community.article.model.SchoolNotice;
 import in.koreatech.koin.domain.community.keyword.service.KeywordService;
 import in.koreatech.koin.global.exception.CustomException;
 
 @Service
 public class NoticeKeywordBatchService {
-    private static final Set<Integer> BOARDS = Set.of(5, 6, 7, 8, 12, 13);
     private static final Duration PENDING_TTL = Duration.ofMinutes(10);
     private static final Duration DEDUP_TTL = Duration.ofDays(14);
     private static final String PREFIX = "notice:keyword:d1:";
@@ -96,9 +96,9 @@ public class NoticeKeywordBatchService {
             JsonNode id = article.get("id");
             JsonNode boardId = article.get("boardId");
             JsonNode title = article.get("title");
-            if (!id.isIntegralNumber() || !id.canConvertToInt() || id.intValue() < 1_000_000_000
+            if (!id.isIntegralNumber() || !id.canConvertToInt() || id.intValue() < SchoolNotice.FIRST_D1_ID
                 || !seen.add(id.intValue()) || !boardId.isIntegralNumber() || !boardId.canConvertToInt()
-                || !BOARDS.contains(boardId.intValue()) || !title.isTextual()
+                || !SchoolNotice.BOARD_IDS.contains(boardId.intValue()) || !title.isTextual()
                 || title.textValue().isBlank() || title.textValue().length() > 255) {
                 throw invalid();
             }

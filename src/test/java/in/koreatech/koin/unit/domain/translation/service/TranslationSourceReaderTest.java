@@ -11,8 +11,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import in.koreatech.koin.domain.community.article.model.Article;
+import in.koreatech.koin.domain.community.article.model.Board;
+import in.koreatech.koin.domain.community.article.model.KoreatechArticle;
 import in.koreatech.koin.domain.community.article.repository.ArticleRepository;
 import in.koreatech.koin.domain.community.article.repository.LostItemArticleRepository;
 import in.koreatech.koin.domain.community.article.service.ArticleContentResolver;
@@ -38,7 +42,7 @@ class TranslationSourceReaderTest {
     @Mock LostItemArticleRepository lostItemArticleRepository;
     @Mock ArticleAiSummaryService summaryService;
     @Mock ArticleContentResolver articleContentResolver;
-    @Mock D1NoticeArticleClient d1NoticeArticleClient;
+    @Spy D1NoticeArticleClient d1NoticeArticleClient = new D1NoticeArticleClient(true);
     @Mock TeamRecruitmentRepository recruitmentRepository;
     @Mock LostItemChatRoomInfoRepository lostItemRoomRepository;
     @Mock LostItemChatUserBlockService blockService;
@@ -100,13 +104,13 @@ class TranslationSourceReaderTest {
     }
 
     @Test
-    void d1ArticleAndSummaryUsePublicSourceWithoutLegacyRepository() throws Exception {
+    void d1ArticleAndSummaryUseReadOnlySourceWithoutLegacyRepository() throws Exception {
         int id = 1_000_000_001;
         var payload = new ObjectMapper().readTree("""
             {"id":1000000001,"board_id":5,"content":"<p>학교 공지</p>",
              "ai_summary":{"status":"SUCCESS","items":[{"icon":"📅","text":"신청은 내일까지"}]}}
             """);
-        when(d1NoticeArticleClient.get(id)).thenReturn(payload);
+        doReturn(payload).when(d1NoticeArticleClient).get(id);
 
         var content = reader.load(TranslationResource.article(TranslationType.ARTICLE_CONTENT, id), null);
         assertThat(content.data()).isEqualTo(TranslationSourceFields.message("<p>학교 공지</p>"));
@@ -121,11 +125,32 @@ class TranslationSourceReaderTest {
     }
 
     @Test
+    void migratedSchoolNoticeUsesD1ForBothContentAndSummary() throws Exception {
+        var article = mock(Article.class);
+        var board = mock(Board.class);
+        when(articleRepository.getById(22396)).thenReturn(article);
+        when(article.getKoreatechArticle()).thenReturn(mock(KoreatechArticle.class));
+        when(article.getBoard()).thenReturn(board);
+        when(board.getId()).thenReturn(5);
+        doReturn(new ObjectMapper().readTree("""
+            {"id":22396,"board_id":5,"content":"<p>변경된 본문</p>",
+             "ai_summary":{"status":"SUCCESS","items":[{"icon":"notice","text":"변경된 요약"}]}}
+            """)).when(d1NoticeArticleClient).get(22396);
+
+        var content = reader.load(TranslationResource.article(TranslationType.ARTICLE_CONTENT, 22396), null);
+        var summary = reader.load(TranslationResource.article(TranslationType.ARTICLE_SUMMARY, 22396), null);
+
+        assertThat(content.texts()).containsEntry("text_0", "변경된 본문");
+        assertThat(summary.texts()).containsEntry("item_0", "변경된 요약");
+        verifyNoInteractions(summaryService, articleContentResolver);
+    }
+
+    @Test
     void d1SummaryNotReadyDoesNotTranslate() throws Exception {
         int id = 1_000_000_002;
-        when(d1NoticeArticleClient.get(id)).thenReturn(new ObjectMapper().readTree("""
+        doReturn(new ObjectMapper().readTree("""
             {"id":1000000002,"board_id":6,"content":"본문","ai_summary":{"status":"PENDING","items":[]}}
-            """));
+            """)).when(d1NoticeArticleClient).get(id);
         var source = reader.load(TranslationResource.article(TranslationType.ARTICLE_SUMMARY, id), null);
         assertThat(source.unavailableReason()).isEqualTo(TranslationReason.SOURCE_NOT_READY);
         verifyNoInteractions(articleRepository);

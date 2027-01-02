@@ -2,82 +2,74 @@ package in.koreatech.koin.domain.translation.service;
 
 import static in.koreatech.koin.global.code.ApiResponseCode.TRANSLATION_SOURCE_NOT_FOUND;
 
-import java.io.IOException;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.concurrent.TimeoutException;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.buffer.DataBufferLimitException;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.client.reactive.ReactorClientHttpConnector;
 import org.springframework.stereotype.Component;
+import org.springframework.web.reactive.function.client.WebClient;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 
+import in.koreatech.koin.domain.community.article.model.SchoolNotice;
 import in.koreatech.koin.global.exception.CustomException;
+import io.netty.channel.ChannelOption;
+import reactor.core.publisher.Mono;
+import reactor.netty.http.client.HttpClient;
 
-/** Reads only the public D1-owned article route; the URL is never supplied by an article. */
 @Component
 public class D1NoticeArticleClient {
-    private static final String BASE = "https://api.koreatech.in/v2/articles/";
+    private static final String SOURCE_URL = "https://api.koreatech.in/v2/articles/{id}?view=translation-source";
     private static final int MAX_BYTES = 1_048_576;
-    private static final java.util.Set<Integer> BOARDS = java.util.Set.of(5, 6, 7, 8, 12, 13);
 
-    private final HttpClient http;
-    private final ObjectMapper mapper;
-
-    @Value("${notice.d1-owner:false}")
-    private boolean d1Owner;
+    private final WebClient http;
+    private final boolean d1Owner;
+    private final Duration timeout;
 
     @Autowired
-    public D1NoticeArticleClient(ObjectMapper mapper) {
-        this(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2))
-            .followRedirects(HttpClient.Redirect.NEVER).build(), mapper);
+    public D1NoticeArticleClient(@Value("${notice.d1-owner:false}") boolean d1Owner) {
+        this(WebClient.builder().clientConnector(new ReactorClientHttpConnector(HttpClient.create()
+            .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, 2_000).followRedirect(false))), d1Owner, Duration.ofSeconds(4));
     }
 
-    D1NoticeArticleClient(HttpClient http, ObjectMapper mapper) {
-        this.http = http;
-        this.mapper = mapper;
+    D1NoticeArticleClient(WebClient.Builder builder, boolean d1Owner, Duration timeout) {
+        this.http = builder.codecs(configurer -> configurer.defaultCodecs().maxInMemorySize(MAX_BYTES)).build();
+        this.d1Owner = d1Owner;
+        this.timeout = timeout;
     }
 
     boolean ownsBoard(int boardId) {
-        return d1Owner && BOARDS.contains(boardId);
+        return d1Owner && SchoolNotice.BOARD_IDS.contains(boardId);
     }
 
     public JsonNode get(int id) {
-        if (id < 1 || (!d1Owner && id < 1_000_000_000)) {
+        if (id < 1 || (!d1Owner && id < SchoolNotice.FIRST_D1_ID)) {
             throw CustomException.of(TRANSLATION_SOURCE_NOT_FOUND);
         }
-        var request = HttpRequest.newBuilder(URI.create(BASE + id))
-            .timeout(Duration.ofSeconds(4)).GET().build();
-        try {
-            var response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
-            try (var body = response.body()) {
-                if (response.statusCode() == 404) {
-                    throw CustomException.of(TRANSLATION_SOURCE_NOT_FOUND);
+        JsonNode article = http.get().uri(SOURCE_URL, id)
+            .exchangeToMono(response -> {
+                if (response.statusCode() == HttpStatus.NOT_FOUND) {
+                    return Mono.error(CustomException.of(TRANSLATION_SOURCE_NOT_FOUND));
                 }
-                if (response.statusCode() != 200) {
-                    throw new IllegalStateException("D1 article source unavailable");
+                if (response.statusCode() != HttpStatus.OK) {
+                    return Mono.error(new IllegalStateException("D1 article source unavailable"));
                 }
-                byte[] bytes = body.readNBytes(MAX_BYTES + 1);
-                if (bytes.length > MAX_BYTES) {
-                    throw new IllegalStateException("D1 article source too large");
-                }
-                JsonNode article = mapper.readTree(bytes);
-                if (article == null || !article.path("id").canConvertToInt() || article.path("id").intValue() != id
-                    || !article.path("board_id").canConvertToInt()
-                    || !BOARDS.contains(article.path("board_id").intValue())) {
-                    throw CustomException.of(TRANSLATION_SOURCE_NOT_FOUND);
-                }
-                return article;
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("D1 article source interrupted", e);
-        } catch (IOException e) {
-            throw new IllegalStateException("D1 article source unavailable", e);
+                return response.bodyToMono(JsonNode.class);
+            })
+            .timeout(timeout)
+            .onErrorMap(TimeoutException.class, e -> new IllegalStateException("D1 article source timed out", e))
+            .onErrorMap(DataBufferLimitException.class, e -> new IllegalStateException("D1 article source too large", e))
+            .block();
+        if (article == null || !article.path("id").canConvertToInt() || !article.path("id").isIntegralNumber()
+            || article.path("id").intValue() != id || !article.path("board_id").canConvertToInt()
+            || !article.path("board_id").isIntegralNumber()
+            || !SchoolNotice.BOARD_IDS.contains(article.path("board_id").intValue())) {
+            throw CustomException.of(TRANSLATION_SOURCE_NOT_FOUND);
         }
+        return article;
     }
 }

@@ -10,6 +10,7 @@ import java.util.Objects;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,6 +20,8 @@ import in.koreatech.koin.domain.callvan.repository.CallvanChatMessageRepository;
 import in.koreatech.koin.domain.callvan.repository.CallvanParticipantRepository;
 import in.koreatech.koin.domain.community.article.dto.ArticleAiSummaryResponse;
 import in.koreatech.koin.domain.community.article.exception.ArticleNotFoundException;
+import in.koreatech.koin.domain.community.article.model.Article;
+import in.koreatech.koin.domain.community.article.model.SchoolNotice;
 import in.koreatech.koin.domain.community.article.repository.ArticleRepository;
 import in.koreatech.koin.domain.community.article.repository.LostItemArticleRepository;
 import in.koreatech.koin.domain.community.article.service.ArticleContentResolver;
@@ -96,11 +99,20 @@ public class TranslationSourceReader {
         };
     }
 
+    @Nullable
+    private Article localArticle(int id) {
+        if (id >= SchoolNotice.FIRST_D1_ID) {
+            return null;
+        }
+        Article article = articleRepository.getById(id);
+        return article.getKoreatechArticle() != null && d1NoticeArticleClient.ownsBoard(article.getBoard().getId())
+            ? null : article;
+    }
+
     private TranslationSource articleContent(TranslationResource resource) {
         int id = integerId(resource);
-        var article = id >= 1_000_000_000 ? null : articleRepository.getById(id);
-        String content = article == null || (article.getKoreatechArticle() != null
-            && d1NoticeArticleClient.ownsBoard(article.getBoard().getId()))
+        var article = localArticle(id);
+        String content = article == null
             ? requiredText(d1NoticeArticleClient.get(id).path("content"))
             : articleContentResolver.resolve(article.getContent());
         var texts = ArticleHtmlTranslation.texts(content);
@@ -247,9 +259,8 @@ public class TranslationSourceReader {
 
     private TranslationSource summary(TranslationResource resource) {
         int id = integerId(resource);
-        var article = id >= 1_000_000_000 ? null : articleRepository.getById(id);
-        if (article == null || (article.getKoreatechArticle() != null
-            && d1NoticeArticleClient.ownsBoard(article.getBoard().getId()))) {
+        var article = localArticle(id);
+        if (article == null) {
             JsonNode summary = d1NoticeArticleClient.get(id).path("ai_summary");
             if (!summary.isObject() || !summary.path("status").isTextual()) {
                 throw CustomException.of(TRANSLATION_SOURCE_NOT_FOUND);

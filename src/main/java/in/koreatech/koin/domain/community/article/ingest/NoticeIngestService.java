@@ -31,6 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import in.koreatech.koin.domain.community.article.model.SchoolNotice;
 import in.koreatech.koin.domain.community.keyword.dto.KeywordNotificationRequest;
 import in.koreatech.koin.domain.community.keyword.service.KeywordService;
 import in.koreatech.koin.global.exception.CustomException;
@@ -44,7 +45,6 @@ public class NoticeIngestService {
     private static final String JOB_ATTACHMENT =
         "https://job.koreatech.ac.kr/App/System/Common/DownLoadAction.aspx?fN=";
     private static final Timestamp JOB_NOTICE_START_DATE = Timestamp.valueOf("2026-09-28 00:00:00");
-    private static final Set<Integer> BOARDS = Set.of(5, 6, 7, 8, 12, 13);
     private static final Map<Integer, Integer> PORTAL_BOARDS =
         Map.of(5, 14, 6, 15, 7, 16, 12, 151, 13, 21);
     private static final String SHA256 = "[0-9a-f]{64}";
@@ -404,7 +404,7 @@ public class NoticeIngestService {
 
     private static int boardId(JsonNode body) {
         int boardId = positiveInt(body.get("boardId"));
-        if (!BOARDS.contains(boardId)) {
+        if (!SchoolNotice.BOARD_IDS.contains(boardId)) {
             throw invalid();
         }
         return boardId;
