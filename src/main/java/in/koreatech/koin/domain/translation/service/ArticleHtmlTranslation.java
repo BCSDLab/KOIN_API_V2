@@ -9,7 +9,7 @@ import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.TextNode;
 
-/** HTML markup and attributes stay server-side; only visible text nodes go to Solar. */
+/** HTML markup and attributes stay server-side; only visible text nodes go to the translation provider. */
 public final class ArticleHtmlTranslation {
     private ArticleHtmlTranslation() {}
 

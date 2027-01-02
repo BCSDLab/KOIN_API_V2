@@ -1,4 +1,4 @@
-package in.koreatech.koin.infrastructure.upstage.client;
+package in.koreatech.koin.infrastructure.openai.client;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -8,7 +8,7 @@ import java.util.regex.Pattern;
 import in.koreatech.koin.domain.translation.model.TranslationReason;
 import in.koreatech.koin.domain.translation.service.TranslationFailureException;
 
-/** Solar가 금액·시간·URL과 호칭이 붙은 비한글 이름을 바꾸지 않도록 원문 조각을 복원한다. */
+/** 번역 모델이 금액·시간·URL과 호칭이 붙은 비한글 이름을 바꾸지 않도록 원문 조각을 복원한다. */
 record TranslationTextProtection(Map<String, String> fields, Map<String, Map<String, String>> tokens,
                                  String prefix, Map<String, String> originals, Map<String, String> suffixes) {
     private static final Pattern URL = Pattern.compile("https?://[^\\s<>\"']+");

@@ -12,6 +12,7 @@ import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -44,7 +45,8 @@ class ErrorMessageCatalogTest {
         GlobalExceptionHandler handler = new GlobalExceptionHandler();
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/test");
         request.addHeader("Accept-Language", "fr;q=1,en-US;q=0.9");
-        var result = handler.handleCustomException(request, CustomException.of(ApiResponseCode.SOURCE_CHANGED));
+        ServletWebRequest webRequest = new ServletWebRequest(request, new MockHttpServletResponse());
+        var result = handler.handleCustomException(webRequest, CustomException.of(ApiResponseCode.SOURCE_CHANGED));
         ErrorResponse response = (ErrorResponse) result.getBody();
         assertThat(result.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(response.code()).isEqualTo("SOURCE_CHANGED");
@@ -66,7 +68,7 @@ class ErrorMessageCatalogTest {
         var method = new MethodParameter(Object.class.getMethod("equals", Object.class), 0);
         var exception = new MethodArgumentNotValidException(method, binding);
         var validation = handler.handleMethodArgumentNotValid(exception, HttpHeaders.EMPTY,
-            HttpStatus.BAD_REQUEST, new ServletWebRequest(request));
+            HttpStatus.BAD_REQUEST, webRequest);
         ErrorResponse validationResponse = (ErrorResponse) validation.getBody();
         assertThat(validationResponse.code()).isEqualTo("INVALID_REQUEST_BODY");
         assertThat(validationResponse.fieldErrors()).singleElement().satisfies(field -> {

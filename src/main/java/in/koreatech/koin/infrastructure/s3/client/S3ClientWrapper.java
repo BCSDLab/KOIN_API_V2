@@ -13,13 +13,19 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.NestedExceptionUtils;
+import org.springframework.core.io.buffer.DataBufferLimitException;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.client.reactive.ReactorClientHttpConnector;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
+import org.springframework.web.reactive.function.client.ClientResponse;
 import org.springframework.web.reactive.function.client.WebClient;
 
 import in.koreatech.koin.infrastructure.s3.dto.UploadFileResponse;
 import in.koreatech.koin.infrastructure.s3.dto.UploadUrlResponse;
 import in.koreatech.koin.global.exception.custom.KoinIllegalStateException;
+import reactor.netty.http.client.HttpClient;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.Delete;
@@ -41,6 +47,8 @@ import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignReques
 public class S3ClientWrapper {
 
     private static final int URL_EXPIRATION_MINUTE = 10;
+    // 인라인 이미지가 포함된 공지 HTML은 WebClient 기본 한도(256 KiB)를 넘을 수 있다.
+    private static final int MAX_CONTENT_BYTES = 4 * 1024 * 1024;
 
     private final String bucketName;
     private final String domainUrlPrefix;
@@ -63,7 +71,10 @@ public class S3ClientWrapper {
         this.presignerBuilder = presignerBuilder;
         this.awsS3Client = awsS3Client;
         this.clock = clock;
-        this.webClient = WebClient.builder().build();
+        this.webClient = WebClient.builder()
+            .clientConnector(new ReactorClientHttpConnector(HttpClient.create().followRedirect(false)))
+            .codecs(configurer -> configurer.defaultCodecs().maxInMemorySize(MAX_CONTENT_BYTES))
+            .build();
     }
 
     public UploadUrlResponse getUploadUrl(String uploadFilePath) {
@@ -118,10 +129,14 @@ public class S3ClientWrapper {
             return webClient.get()
                 .uri(url)
                 .retrieve()
+                .onStatus(HttpStatusCode::is3xxRedirection, ClientResponse::createException)
                 .bodyToMono(String.class)
                 .timeout(Duration.ofSeconds(5))
                 .block();
         } catch (Exception e) {
+            if (NestedExceptionUtils.getMostSpecificCause(e) instanceof DataBufferLimitException) {
+                throw new KoinIllegalStateException("게시글 본문이 허용 크기(" + MAX_CONTENT_BYTES + "바이트)를 초과했습니다.");
+            }
             throw new KoinIllegalStateException("URL로 부터 데이터를 불러오던 중 문제가 발생했습니다. " + e.getMessage());
         }
     }

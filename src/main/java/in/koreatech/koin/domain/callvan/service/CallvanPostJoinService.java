@@ -1,8 +1,10 @@
 package in.koreatech.koin.domain.callvan.service;
 
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,10 +26,14 @@ import in.koreatech.koin.global.concurrent.ConcurrencyGuard;
 import in.koreatech.koin.global.exception.CustomException;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class CallvanPostJoinService {
+
+    private static final long SLOW_JOIN_QUERY_NANOS = TimeUnit.MILLISECONDS.toNanos(500);
 
     private final CallvanPostRepository callvanPostRepository;
     private final CallvanParticipantRepository callvanParticipantRepository;
@@ -41,7 +47,7 @@ public class CallvanPostJoinService {
     @ConcurrencyGuard(lockName = "callvanJoin")
     public void join(Integer postId, Integer userId) {
         // 잠금 대기 중 커밋된 메시지도 읽도록 일반 조회보다 게시글 잠금을 먼저 획득한다.
-        Optional<CallvanPost> post = callvanPostRepository.findByIdWithLock(postId);
+        Optional<CallvanPost> post = findPostForJoin(postId);
         callvanRestrictionService.validateNotRestricted(userId);
         CallvanPost callvanPost = post.orElseThrow(() -> CustomException.of(ApiResponseCode.NOT_FOUND_ARTICLE));
         User user = userRepository.getById(userId);
@@ -68,8 +74,8 @@ public class CallvanPostJoinService {
 
             callvanParticipantRepository.save(participant);
         }
-        entityManager.flush();
-        updateUserCallvanChatMessage(callvanPost.getChatRoom().getId(), userId, false);
+        flushJoin(postId);
+        restoreChatMessagesForJoin(postId, callvanPost.getChatRoom().getId(), userId);
         publishRoomChanged(callvanPost);
 
         eventPublisher.publishEvent(new CallvanParticipantJoinedEvent(callvanPost.getId(), user.getId(), user.getDisplayNickname()));
@@ -99,6 +105,69 @@ public class CallvanPostJoinService {
         entityManager.flush();
         updateUserCallvanChatMessage(callvanPost.getChatRoom().getId(), userId, true);
         publishRoomChanged(callvanPost);
+    }
+
+    private Optional<CallvanPost> findPostForJoin(Integer postId) {
+        long startedAt = System.nanoTime();
+        RuntimeException failure = null;
+        try {
+            return callvanPostRepository.findByIdWithLock(postId);
+        } catch (RuntimeException exception) {
+            failure = exception;
+            throw exception;
+        } finally {
+            logJoinQueryTiming(postId, "post_lock", startedAt, failure);
+        }
+    }
+
+    private void flushJoin(Integer postId) {
+        long startedAt = System.nanoTime();
+        RuntimeException failure = null;
+        try {
+            entityManager.flush();
+        } catch (RuntimeException exception) {
+            failure = exception;
+            throw exception;
+        } finally {
+            logJoinQueryTiming(postId, "flush", startedAt, failure);
+        }
+    }
+
+    private void restoreChatMessagesForJoin(Integer postId, Integer chatRoomId, Integer userId) {
+        long startedAt = System.nanoTime();
+        RuntimeException failure = null;
+        try {
+            updateUserCallvanChatMessage(chatRoomId, userId, false);
+        } catch (RuntimeException exception) {
+            failure = exception;
+            throw exception;
+        } finally {
+            logJoinQueryTiming(postId, "chat_message_update", startedAt, failure);
+        }
+    }
+
+    private void logJoinQueryTiming(Integer postId, String step, long startedAt, RuntimeException failure) {
+        long elapsed = System.nanoTime() - startedAt;
+        if (failure != null) {
+            Throwable cause = NestedExceptionUtils.getMostSpecificCause(failure);
+            // 예외 원문과 전체 스택에는 SQL이나 쿼리 값이 포함될 수 있다.
+            log.warn("Callvan join query timing: postId={}, step={}, durationMs={}, failed=true, "
+                    + "exception={}, rootCause={}, source={}",
+                postId, step, TimeUnit.NANOSECONDS.toMillis(elapsed), failure.getClass().getName(),
+                cause.getClass().getName(), firstKoinFrame(failure));
+        } else if (elapsed >= SLOW_JOIN_QUERY_NANOS) {
+            log.warn("Callvan join query timing: postId={}, step={}, durationMs={}, failed=false",
+                postId, step, TimeUnit.NANOSECONDS.toMillis(elapsed));
+        }
+    }
+
+    private String firstKoinFrame(RuntimeException failure) {
+        for (StackTraceElement frame : failure.getStackTrace()) {
+            if (frame.getClassName().startsWith("in.koreatech.koin.")) {
+                return frame.toString();
+            }
+        }
+        return "unknown";
     }
 
     private void publishRoomChanged(CallvanPost post) {

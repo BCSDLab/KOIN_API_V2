@@ -13,7 +13,10 @@ import in.koreatech.koin.domain.translation.dto.TranslationResponse;
 import in.koreatech.koin.domain.translation.service.SourceLanguageService;
 import in.koreatech.koin.domain.translation.service.TranslationFailureException;
 import in.koreatech.koin.global.auth.UserId;
+import in.koreatech.koin.global.exception.ErrorResponse;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -33,13 +36,19 @@ public class SourceLanguageController {
         """)
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "판별 완료. 같은 원문은 판별 결과 재사용"),
-        @ApiResponse(responseCode = "401", description = "쪽지·비공개 원문의 인증 필요"),
-        @ApiResponse(responseCode = "403", description = "원문 접근 권한 없음"),
-        @ApiResponse(responseCode = "404", description = "원문 없음"),
-        @ApiResponse(responseCode = "409", description = "판별 중 원문 변경. 원문 재조회"),
-        @ApiResponse(responseCode = "422", description = "언어 판별 대상 없음 또는 입력 길이 초과"),
+        @ApiResponse(responseCode = "400", description = "필수값·원문 종류·ID·언어 코드 오류",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+        @ApiResponse(responseCode = "401", description = "쪽지·비공개 원문의 인증 필요",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+        @ApiResponse(responseCode = "403", description = "원문 접근 권한 없음",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+        @ApiResponse(responseCode = "404", description = "원문 없음",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+        @ApiResponse(responseCode = "409", description = "판별 중 원문 변경. 원문 재조회",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+        @ApiResponse(responseCode = "422", description = "입력 길이 초과"),
         @ApiResponse(responseCode = "502", description = "잘못된 AI 응답"),
-        @ApiResponse(responseCode = "503", description = "일시 장애·호출 제한·원문 준비 전"),
+        @ApiResponse(responseCode = "503", description = "일시 장애·호출 제한·외부 호출 비활성화 또는 설정 오류·원문 준비 전"),
         @ApiResponse(responseCode = "504", description = "판별 제한 시간 초과")
     })
     @PostMapping("/translations/source-language")

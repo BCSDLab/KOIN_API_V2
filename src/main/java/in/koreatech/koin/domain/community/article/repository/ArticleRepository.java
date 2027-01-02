@@ -47,6 +47,39 @@ public interface ArticleRepository extends Repository<Article, Integer> {
             > (COALESCE(current_ka.registered_at, current_article.created_at), current_article.id)
         """;
 
+    // Each date source contributes at most one candidate so the final sort only sees two rows.
+    // STRAIGHT_JOIN은 조인 순서를 ka → a로 고정해 ka의 게시일 인덱스 범위가 탐색을 주도하고,
+    // a는 기본 키 조회로만 검사하도록 한다.
+    String ALL_NAVIGATION_START = """
+        WITH current_publication AS (
+            SELECT current_article.id, COALESCE(current_ka.registered_at, current_article.created_at) AS published_at
+            FROM new_articles current_article
+            LEFT JOIN new_koreatech_articles current_ka
+                ON current_ka.article_id = current_article.id AND current_ka.is_deleted = 0
+            WHERE current_article.id = :articleId AND current_article.is_deleted = 0
+        )
+        SELECT article.*
+        FROM new_articles article
+        JOIN (
+            (SELECT ka.article_id AS id, ka.registered_at AS published_at
+             FROM current_publication p
+             JOIN new_koreatech_articles ka ON ka.is_deleted = 0
+             STRAIGHT_JOIN new_articles a
+                 ON a.id = ka.article_id AND a.is_deleted = 0 AND a.board_id <> :excludedBoardId
+             WHERE
+        """;
+    String ALL_NAVIGATION_FALLBACK = """
+             LIMIT 1)
+            UNION ALL
+            (SELECT a.id, CAST(a.created_at AS DATETIME(6)) AS published_at
+             FROM current_publication p
+             JOIN new_articles a ON a.is_deleted = 0 AND a.board_id <> :excludedBoardId
+             LEFT JOIN new_koreatech_articles ka ON ka.article_id = a.id AND ka.is_deleted = 0
+             WHERE ka.registered_at IS NULL AND
+        """;
+    String ALL_NAVIGATION_CLOSE_CANDIDATE = " LIMIT 1) ";
+    String ALL_NAVIGATION_END = " LIMIT 1) neighbor ON neighbor.id = article.id";
+
     Article save(Article article);
 
     @Query(
@@ -171,8 +204,16 @@ public interface ArticleRepository extends Repository<Article, Integer> {
         + "AND a.board_id = :boardId" + PUBLICATION_DATE_DESC + "LIMIT 1", nativeQuery = true)
     Optional<Article> findPreviousArticle(@Param("articleId") Integer articleId, @Param("boardId") Integer boardId);
 
-    @Query(value = SELECT_WITH_CURRENT_ARTICLE + BEFORE_CURRENT_PUBLICATION
-        + "AND a.board_id <> :excludedBoardId" + PUBLICATION_DATE_DESC + "LIMIT 1", nativeQuery = true)
+    @Query(value = ALL_NAVIGATION_START + """
+            ka.registered_at <= p.published_at
+            AND (ka.registered_at < p.published_at OR ka.article_id < p.id)
+            ORDER BY ka.registered_at DESC, ka.article_id DESC
+        """ + ALL_NAVIGATION_FALLBACK + """
+            a.created_at <= p.published_at
+            AND (a.created_at < p.published_at OR a.id < p.id)
+            ORDER BY a.created_at DESC, a.id DESC
+        """ + ALL_NAVIGATION_CLOSE_CANDIDATE
+        + "ORDER BY published_at DESC, id DESC" + ALL_NAVIGATION_END, nativeQuery = true)
     Optional<Article> findPreviousAllArticle(@Param("articleId") Integer articleId,
         @Param("excludedBoardId") Integer excludedBoardId);
 
@@ -184,8 +225,16 @@ public interface ArticleRepository extends Repository<Article, Integer> {
         + "AND a.board_id = :boardId" + PUBLICATION_DATE_ASC + "LIMIT 1", nativeQuery = true)
     Optional<Article> findNextArticle(@Param("articleId") Integer articleId, @Param("boardId") Integer boardId);
 
-    @Query(value = SELECT_WITH_CURRENT_ARTICLE + AFTER_CURRENT_PUBLICATION
-        + "AND a.board_id <> :excludedBoardId" + PUBLICATION_DATE_ASC + "LIMIT 1", nativeQuery = true)
+    @Query(value = ALL_NAVIGATION_START + """
+            ka.registered_at >= p.published_at
+            AND (ka.registered_at > p.published_at OR ka.article_id > p.id)
+            ORDER BY ka.registered_at ASC, ka.article_id ASC
+        """ + ALL_NAVIGATION_FALLBACK + """
+            a.created_at >= p.published_at
+            AND (a.created_at > p.published_at OR a.id > p.id)
+            ORDER BY a.created_at ASC, a.id ASC
+        """ + ALL_NAVIGATION_CLOSE_CANDIDATE
+        + "ORDER BY published_at ASC, id ASC" + ALL_NAVIGATION_END, nativeQuery = true)
     Optional<Article> findNextAllArticle(@Param("articleId") Integer articleId,
         @Param("excludedBoardId") Integer excludedBoardId);
 

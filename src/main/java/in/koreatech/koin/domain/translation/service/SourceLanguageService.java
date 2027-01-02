@@ -47,10 +47,19 @@ public class SourceLanguageService {
             return success(source, target, "und");
         }
         String key = "translation:source-language:" + TranslationSourceVersion.of(Map.of(
-            "texts", source.texts(), "model", properties.getModel(), "prompt", "language-v1"));
+            "texts", source.texts(), "prompt", "language-v1"));
         String cached = cachedLanguage(key);
+        if (cached == null) {
+            // 이전 Solar의 판별 캐시도 남은 TTL 동안 재사용한다.
+            String legacyKey = "translation:source-language:" + TranslationSourceVersion.of(Map.of(
+                "texts", source.texts(), "model", "solar-pro4", "prompt", "language-v1"));
+            cached = cachedLanguage(legacyKey);
+        }
         if (cached != null) {
             return success(source, target, cached);
+        }
+        if (!properties.isEnabled()) {
+            return failed(source, target, TranslationReason.CONFIGURATION_ERROR);
         }
         if (!capacity.tryAcquire()) {
             return failed(source, target, TranslationReason.RATE_LIMITED);

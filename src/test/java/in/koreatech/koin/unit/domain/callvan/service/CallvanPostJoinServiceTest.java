@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
+import java.sql.SQLTimeoutException;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.Optional;
@@ -14,8 +15,15 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.test.util.ReflectionTestUtils;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 
 import in.koreatech.koin.domain.callvan.model.CallvanChatMessage;
 import in.koreatech.koin.domain.callvan.model.CallvanChatRoom;
@@ -105,6 +113,45 @@ class CallvanPostJoinServiceTest {
     }
 
     @Test
+    void lockQueryTimeoutLogsItsStepAndPreservesTheException() {
+        var failure = queryTimeout();
+        when(postRepository.findByIdWithLock(10)).thenAnswer(invocation -> {
+            throw failure;
+        });
+
+        assertQueryFailureLogged("post_lock", failure);
+
+        verifyNoInteractions(participantRepository, messageRepository, userRepository, eventPublisher);
+    }
+
+    @Test
+    void flushTimeoutLogsItsStepAndSkipsChatUpdateAndEvents() {
+        prepareJoin();
+        var failure = queryTimeout();
+        doAnswer(invocation -> {
+            throw failure;
+        }).when(entityManager).flush();
+
+        assertQueryFailureLogged("flush", failure);
+
+        verify(messageRepository, never()).updateIsLeftUserByChatRoomIdAndSenderId(anyInt(), anyInt(), anyBoolean());
+        verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
+    void chatUpdateTimeoutLogsItsStepAndPreservesTheException() {
+        prepareJoin();
+        var failure = queryTimeout();
+        doAnswer(invocation -> {
+            throw failure;
+        }).when(messageRepository).updateIsLeftUserByChatRoomIdAndSenderId(20, 2, false);
+
+        assertQueryFailureLogged("chat_message_update", failure);
+
+        verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
     void creatorStillCannotLeave() {
         CallvanPost post = post();
         when(postRepository.getByIdWithLock(10)).thenReturn(post);
@@ -112,6 +159,37 @@ class CallvanPostJoinServiceTest {
             .isInstanceOfSatisfying(CustomException.class,
                 error -> assertThat(error.getErrorCode()).isEqualTo(ApiResponseCode.CALLVAN_POST_AUTHOR));
         verifyNoInteractions(participantRepository, messageRepository, eventPublisher);
+    }
+
+    private void assertQueryFailureLogged(String step, QueryTimeoutException failure) {
+        var logger = (Logger)LoggerFactory.getLogger(CallvanPostJoinService.class);
+        var logs = new ListAppender<ILoggingEvent>();
+        logs.start();
+        logger.addAppender(logs);
+        try {
+            assertThatThrownBy(() -> service.join(10, 2)).isSameAs(failure);
+            assertThat(logs.list)
+                .filteredOn(event -> event.getFormattedMessage().contains("step=" + step))
+                .singleElement()
+                .satisfies(event -> {
+                    assertThat(event.getLevel()).isEqualTo(Level.WARN);
+                    assertThat(event.getFormattedMessage())
+                        .containsPattern("postId=10, step=" + step + ", durationMs=\\d+, failed=true")
+                        .contains("exception=org.springframework.dao.QueryTimeoutException",
+                            "rootCause=java.sql.SQLTimeoutException",
+                            "source=" + CallvanPostJoinServiceTest.class.getName() + ".queryTimeout(")
+                        .doesNotContain("internal query details", "internal database details");
+                    assertThat(event.getThrowableProxy()).isNull();
+                });
+        } finally {
+            logger.detachAppender(logs);
+            logs.stop();
+        }
+    }
+
+    private QueryTimeoutException queryTimeout() {
+        return new QueryTimeoutException("internal query details",
+            new SQLTimeoutException("internal database details"));
     }
 
     private CallvanPost prepareJoin() {

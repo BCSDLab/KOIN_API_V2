@@ -1,4 +1,4 @@
-package in.koreatech.koin.infrastructure.upstage.client;
+package in.koreatech.koin.infrastructure.openai.client;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -33,6 +33,8 @@ import in.koreatech.koin.domain.translation.model.TranslationReason;
 import in.koreatech.koin.domain.translation.service.TranslationAiClient;
 import in.koreatech.koin.domain.translation.service.TranslationFailureException;
 import in.koreatech.koin.domain.translation.service.TranslationProperties;
+import in.koreatech.koin.infrastructure.HttpRetryAfterResolver;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import reactor.core.publisher.Mono;
 import reactor.netty.http.client.HttpClient;
@@ -40,7 +42,7 @@ import reactor.util.retry.Retry;
 
 @Slf4j
 @Component
-public class UpstageTranslationClient implements TranslationAiClient {
+public class OpenAiTranslationClient implements TranslationAiClient {
 
     private static final int MAX_RESPONSE_BYTES = 256 * 1024;
     private static final Duration RETRY_BACKOFF = Duration.ofMillis(250);
@@ -71,23 +73,26 @@ public class UpstageTranslationClient implements TranslationAiClient {
     private final WebClient webClient;
     private final ObjectMapper objectMapper;
     private final ObjectReader jsonReader;
-    private final UpstageProperties upstageProperties;
+    private final OpenAiProperties openAiProperties;
     private final TranslationProperties translationProperties;
+    private final MeterRegistry meterRegistry;
 
-    public UpstageTranslationClient(
+    public OpenAiTranslationClient(
         ObjectMapper objectMapper,
-        UpstageProperties upstageProperties,
-        TranslationProperties translationProperties
+        OpenAiProperties openAiProperties,
+        TranslationProperties translationProperties,
+        MeterRegistry meterRegistry
     ) {
         this.objectMapper = objectMapper;
         this.jsonReader = objectMapper.reader()
             .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
             .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
-        this.upstageProperties = upstageProperties;
+        this.openAiProperties = openAiProperties;
         this.translationProperties = translationProperties;
+        this.meterRegistry = meterRegistry;
         this.webClient = WebClient.builder()
             .clientConnector(new ReactorClientHttpConnector(HttpClient.create().disableRetry(true)))
-            .baseUrl(upstageProperties.getApiBaseUrl())
+            .baseUrl(openAiProperties.getApiBaseUrl())
             .codecs(configurer -> configurer.defaultCodecs().maxInMemorySize(MAX_RESPONSE_BYTES))
             .build();
     }
@@ -95,10 +100,6 @@ public class UpstageTranslationClient implements TranslationAiClient {
     @Override
     public Map<String, String> translate(Map<String, String> fields, SupportedLanguage targetLanguage) {
         validateInput(fields);
-        if (!StringUtils.hasText(upstageProperties.getApiKey())) {
-            log.warn("event=upstage_translation_configuration_missing reason={}", TranslationReason.CONFIGURATION_ERROR);
-            throw failure(TranslationReason.CONFIGURATION_ERROR);
-        }
         TranslationTextProtection protectedText = TranslationTextProtection.protect(fields);
         Map<String, Object> body;
         try {
@@ -106,7 +107,7 @@ public class UpstageTranslationClient implements TranslationAiClient {
         } catch (JsonProcessingException e) {
             throw failure(TranslationReason.INVALID_TRANSLATION);
         }
-        return complete(body, response -> {
+        return complete("translate", body, response -> {
             Map<String, String> translated = readTranslation(response, fields);
             TranslationLanguageGuard.validate(protectedText, translated, targetLanguage);
             return protectedText.restore(translated);
@@ -135,6 +136,9 @@ public class UpstageTranslationClient implements TranslationAiClient {
                 ),
                 "temperature", 0.0,
                 "reasoning_effort", "none",
+                "max_completion_tokens", translationProperties.getMaxDetectionOutputTokens(),
+                "store", false,
+                "prompt_cache_options", Map.of("mode", "explicit"),
                 "response_format", Map.of("type", "json_schema", "json_schema", Map.of(
                     "name", "source_language", "strict", true,
                     "schema", Map.of("type", "object", "additionalProperties", false,
@@ -143,7 +147,7 @@ public class UpstageTranslationClient implements TranslationAiClient {
         } catch (JsonProcessingException e) {
             throw failure(TranslationReason.INVALID_TRANSLATION);
         }
-        return complete(body, response -> {
+        return complete("detect", body, response -> {
             String language = readTranslation(response, Map.of("source_language", "")).get("source_language");
             if (!SOURCE_LANGUAGES.contains(language)) {
                 throw failure(TranslationReason.INVALID_TRANSLATION);
@@ -152,26 +156,41 @@ public class UpstageTranslationClient implements TranslationAiClient {
         });
     }
 
-    private <T> T complete(Map<String, Object> body, ResponseReader<T> reader) {
-        if (!StringUtils.hasText(upstageProperties.getApiKey())) {
+    private <T> T complete(String operation, Map<String, Object> body, ResponseReader<T> reader) {
+        if (!translationProperties.isEnabled() || !StringUtils.hasText(openAiProperties.getApiKey())) {
             throw failure(TranslationReason.CONFIGURATION_ERROR);
         }
         Duration budget = Duration.ofSeconds(translationProperties.getRequestTimeoutSeconds());
         long deadline = System.nanoTime() + budget.toNanos();
-        return Mono.defer(() -> webClient.post()
+        return Mono.defer(() -> {
+            // 내부 재시도를 포함한 실제 HTTP 시도마다 센다.
+            meterRegistry.counter("translation.upstream.requests", "operation", operation).increment();
+            return webClient.post()
                 .uri("/chat/completions")
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + upstageProperties.getApiKey())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + openAiProperties.getApiKey())
                 .contentType(MediaType.APPLICATION_JSON)
                 .bodyValue(body)
                 .retrieve()
                 .onStatus(status -> !status.is2xxSuccessful(), response -> {
-                    var failure = httpFailure(response.statusCode().value(),
-                        response.headers().asHttpHeaders().getFirst(HttpHeaders.RETRY_AFTER));
-                    return response.releaseBody().thenReturn(failure);
+                    int status = response.statusCode().value();
+                    String retryAfter = response.headers().asHttpHeaders().getFirst(HttpHeaders.RETRY_AFTER);
+                    if (status == 429) {
+                        return response.bodyToMono(String.class).defaultIfEmpty("").onErrorReturn("")
+                            .map(errorBody -> httpFailure(status, retryAfter, isQuotaFailure(errorBody)));
+                    }
+                    return response.releaseBody().thenReturn(httpFailure(status, retryAfter, false));
                 })
                 .bodyToMono(String.class)
                 .defaultIfEmpty("")
-                .flatMap(response -> Mono.fromCallable(() -> reader.read(response))))
+                .flatMap(response -> Mono.fromCallable(() -> {
+                    JsonNode envelope = jsonReader.readTree(response);
+                    if (envelope == null || !envelope.isObject()) {
+                        throw failure(TranslationReason.INVALID_TRANSLATION);
+                    }
+                    recordUsage(operation, envelope.path("usage"));
+                    return reader.read(envelope);
+                }));
+        })
             .onErrorMap(this::classifyFailure)
             .retryWhen(Retry.from(signals -> signals.concatMap(signal -> {
                 if (!(signal.failure() instanceof TranslationFailureException failure)
@@ -195,18 +214,45 @@ public class UpstageTranslationClient implements TranslationAiClient {
 
     @FunctionalInterface
     private interface ResponseReader<T> {
-        T read(String response) throws JsonProcessingException;
+        T read(JsonNode response) throws JsonProcessingException;
     }
 
-    private TranslationFailureException httpFailure(int status, String retryAfterHeader) {
+    private boolean isQuotaFailure(String response) {
+        try {
+            JsonNode envelope = jsonReader.readTree(response);
+            if (envelope == null) {
+                return false;
+            }
+            String code = envelope.path("error").path("code").asText();
+            return "insufficient_quota".equals(code) || "billing_hard_limit_reached".equals(code);
+        } catch (JsonProcessingException e) {
+            return false;
+        }
+    }
+
+    private void recordUsage(String operation, JsonNode usage) {
+        recordTokens(operation, "input", usage.path("prompt_tokens"));
+        recordTokens(operation, "output", usage.path("completion_tokens"));
+        recordTokens(operation, "cached_input", usage.path("prompt_tokens_details").path("cached_tokens"));
+        recordTokens(operation, "reasoning", usage.path("completion_tokens_details").path("reasoning_tokens"));
+    }
+
+    private void recordTokens(String operation, String kind, JsonNode value) {
+        if (value.isIntegralNumber() && value.canConvertToLong() && value.longValue() >= 0) {
+            meterRegistry.counter("translation.upstream.tokens", "operation", operation, "kind", kind)
+                .increment(value.longValue());
+        }
+    }
+
+    private TranslationFailureException httpFailure(int status, String retryAfterHeader, boolean quotaFailure) {
         TranslationReason reason = switch (status) {
-            case 429 -> TranslationReason.RATE_LIMITED;
+            case 429 -> quotaFailure ? TranslationReason.CONFIGURATION_ERROR : TranslationReason.RATE_LIMITED;
             case 408, 500, 502, 503, 504 -> TranslationReason.TEMPORARY_ERROR;
-            case 401, 403 -> TranslationReason.CONFIGURATION_ERROR;
+            case 401, 403, 404 -> TranslationReason.CONFIGURATION_ERROR;
             default -> TranslationReason.UPSTREAM_REJECTED;
         };
-        log.warn("event=upstage_translation_http_failure http_status={} reason={}", status, reason);
-        return new TranslationFailureException(reason, UpstageRetryAfterResolver.resolve(status, retryAfterHeader));
+        log.warn("event=openai_translation_http_failure http_status={} reason={}", status, reason);
+        return new TranslationFailureException(reason, HttpRetryAfterResolver.resolve(status, retryAfterHeader));
     }
 
     private Throwable classifyFailure(Throwable exception) {
@@ -217,11 +263,11 @@ public class UpstageTranslationClient implements TranslationAiClient {
         if (exception instanceof WebClientResponseException response) {
             return response.getStatusCode().is2xxSuccessful()
                 ? failure(TranslationReason.INVALID_TRANSLATION)
-                : httpFailure(response.getStatusCode().value(), response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER));
+                : httpFailure(response.getStatusCode().value(), response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER), false);
         }
         if (exception instanceof WebClientRequestException) {
             // 메시지·원인에는 원문이나 인증 정보가 포함될 수 있어 예외 종류만 기록한다.
-            log.warn("event=upstage_translation_transport_failure exception_type={}", exception.getClass().getSimpleName());
+            log.warn("event=openai_translation_transport_failure exception_type={}", exception.getClass().getSimpleName());
             Throwable cause = exception;
             while (cause != null) {
                 if (cause instanceof SSLException) {
@@ -259,6 +305,9 @@ public class UpstageTranslationClient implements TranslationAiClient {
             ),
             "temperature", 0.0,
             "reasoning_effort", "none",
+            "max_completion_tokens", translationProperties.getMaxTranslationOutputTokens(),
+            "store", false,
+            "prompt_cache_options", Map.of("mode", "explicit"),
             "response_format", Map.of(
                 "type", "json_schema",
                 "json_schema", Map.of(
@@ -275,18 +324,19 @@ public class UpstageTranslationClient implements TranslationAiClient {
         );
     }
 
-    private Map<String, String> readTranslation(String response, Map<String, String> sourceFields)
+    private Map<String, String> readTranslation(JsonNode envelope, Map<String, String> sourceFields)
         throws JsonProcessingException {
-        if (!StringUtils.hasText(response)) {
-            throw failure(TranslationReason.INVALID_TRANSLATION);
-        }
-        JsonNode envelope = jsonReader.readTree(response);
         JsonNode choices = envelope.path("choices");
         if (!choices.isArray() || choices.size() != 1) {
             throw failure(TranslationReason.INVALID_TRANSLATION);
         }
         JsonNode choice = choices.get(0);
-        JsonNode content = choice.path("message").path("content");
+        JsonNode message = choice.path("message");
+        if (StringUtils.hasText(message.path("refusal").asText(null))
+            || "content_filter".equals(choice.path("finish_reason").asText())) {
+            throw failure(TranslationReason.UPSTREAM_REJECTED);
+        }
+        JsonNode content = message.path("content");
         if (!"stop".equals(choice.path("finish_reason").asText())
             || !content.isTextual() || !StringUtils.hasText(content.textValue())) {
             throw failure(TranslationReason.INVALID_TRANSLATION);
@@ -314,7 +364,7 @@ public class UpstageTranslationClient implements TranslationAiClient {
 
     private TranslationFailureException failure(TranslationReason reason) {
         if (reason == TranslationReason.INVALID_TRANSLATION || reason == TranslationReason.MISSING_TRANSLATION) {
-            log.warn("event=upstage_translation_invalid_response reason={}", reason);
+            log.warn("event=openai_translation_invalid_response reason={}", reason);
         }
         return new TranslationFailureException(reason, null);
     }

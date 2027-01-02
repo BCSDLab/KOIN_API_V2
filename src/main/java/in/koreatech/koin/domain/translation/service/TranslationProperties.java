@@ -17,9 +17,10 @@ import lombok.Setter;
 @Component
 @ConfigurationProperties(prefix = "translation")
 public class TranslationProperties {
+    private boolean enabled = false;
     @NotBlank
     @Size(max = 100)
-    private String model = "solar-pro4";
+    private String model = "gpt-6-luna";
     @NotBlank
     @Size(max = 20)
     private String promptVersion = "v3";
@@ -33,6 +34,10 @@ public class TranslationProperties {
     private int maxRequestsPerMinute = 30;
     @Min(1) @Max(20000)
     private int maxInputCharacters = 8000;
+    @Min(1) @Max(128000)
+    private int maxTranslationOutputTokens = 8192;
+    @Min(1) @Max(1024)
+    private int maxDetectionOutputTokens = 128;
     @Min(1) @Max(3600)
     private int retryDelaySeconds = 30;
     @Min(1) @Max(30)

@@ -20,7 +20,10 @@ import lombok.NoArgsConstructor;
 @Entity
 @Table(name = "content_translations",
     uniqueConstraints = @UniqueConstraint(name = "uk_content_translations_cache_key", columnNames = "cache_key"),
-    indexes = @Index(name = "idx_content_translations_expires_at", columnList = "expires_at"))
+    indexes = {
+        @Index(name = "idx_content_translations_expires_at", columnList = "expires_at"),
+        @Index(name = "idx_content_translations_reusable", columnList = "resource_type,resource_id,parent_id,room_id,source_version,target_language,prompt_version,status,expires_at")
+    })
 @NoArgsConstructor(access = PROTECTED)
 public class ContentTranslation {
     @Id

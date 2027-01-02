@@ -6,6 +6,7 @@ import java.util.List;
 import static in.koreatech.koin.domain.user.model.UserType.COUNCIL;
 import static in.koreatech.koin.domain.user.model.UserType.STUDENT;
 
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -15,6 +16,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import in.koreatech.koin.domain.graduation.dto.CourseTypeLectureResponse;
 import in.koreatech.koin.domain.graduation.dto.GeneralEducationLectureResponse;
+import in.koreatech.koin.domain.graduation.dto.GraduationAgreementResponse;
 import in.koreatech.koin.domain.graduation.dto.GraduationCourseCalculationResponse;
 import in.koreatech.koin.domain.graduation.model.GeneralEducationArea;
 import in.koreatech.koin.domain.graduation.service.GraduationService;
@@ -27,6 +29,14 @@ import lombok.RequiredArgsConstructor;
 public class GraduationController implements GraduationApi {
 
     private final GraduationService graduationService;
+
+    @GetMapping("/graduation/agree")
+    public ResponseEntity<GraduationAgreementResponse> getGraduationAgreement(
+        @Auth(permit = {STUDENT}) Integer userId
+    ) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+            .body(new GraduationAgreementResponse(graduationService.hasGraduationAgreement(userId)));
+    }
 
     @PostMapping("/graduation/agree")
     public ResponseEntity<Void> createStudentCourseCalculation(

@@ -8,6 +8,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED;
 
 import java.net.InetSocketAddress;
+import java.net.URI;
+
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -29,6 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.sun.net.httpserver.HttpServer;
 
 import in.koreatech.koin.acceptance.AcceptanceTest;
@@ -36,6 +40,7 @@ import in.koreatech.koin.acceptance.support.JsonAssertions;
 import in.koreatech.koin.domain.language.model.SupportedLanguage;
 import in.koreatech.koin.domain.translation.model.TranslationResource;
 import in.koreatech.koin.domain.translation.model.TranslationReason;
+import in.koreatech.koin.domain.translation.model.TranslationStatus;
 import in.koreatech.koin.domain.translation.model.TranslationType;
 import in.koreatech.koin.domain.translation.service.*;
 import in.koreatech.koin.domain.user.model.User;
@@ -44,8 +49,8 @@ import in.koreatech.koin.domain.user.repository.UserRepository;
 import in.koreatech.koin.global.auth.JwtProvider;
 import in.koreatech.koin.global.auth.exception.AuthenticationException;
 import in.koreatech.koin.global.auth.exception.AuthorizationException;
-import in.koreatech.koin.infrastructure.upstage.client.UpstageProperties;
-import in.koreatech.koin.infrastructure.upstage.client.UpstageTranslationClient;
+import in.koreatech.koin.infrastructure.openai.client.OpenAiProperties;
+import in.koreatech.koin.infrastructure.openai.client.OpenAiTranslationClient;
 
 /** 실제 MVC·저장소를 사용한다. 원문은 합성 데이터이며 정상 호출은 로컬 HTTP 서버를 거친다. */
 @Transactional(propagation = NOT_SUPPORTED)
@@ -74,6 +79,156 @@ class TranslationApiTest extends AcceptanceTest {
         jdbc.update("DELETE FROM content_translations");
         createdUsers.forEach(users::delete);
         createdUsers.clear();
+    }
+
+    @Test
+    void Swagger_번역_데이터와_실패_응답_명세가_실제_계약과_일치한다() throws Exception {
+        for (String path : List.of("/v3/api-docs", "/v3/api-docs/10.%20Translation%20API")) {
+            JsonNode openApi = JsonAssertions.convertJsonNode(mockMvc.perform(get(URI.create(path)))
+                .andExpect(status().isOk()).andReturn());
+            JsonNode operations = openApi.path("paths");
+            var detectionResponses = operations.path("/translations/source-language").path("post").path("responses");
+            for (String code : List.of("400", "401", "403", "404", "409")) {
+                JsonNode responseSchema = detectionResponses.path(code).path("content").elements().next().path("schema");
+                assertThat(responseSchema.path("$ref").asText()).endsWith("ErrorResponse");
+            }
+            JsonNode schemas = openApi.path("components").path("schemas");
+            JsonNode article = operations.path("/v2/articles/{id}/translations").path("post").path("responses").path("200");
+            String articleRef = article.path("content").elements().next().path("schema").path("$ref").asText();
+            JsonNode properties = schemas.path(articleRef.substring(articleRef.lastIndexOf('/') + 1)).path("properties");
+            assertThat(properties.path("data").path("nullable").asBoolean()).isTrue();
+            assertThat(properties.path("data").path("properties").has("content")).isTrue();
+            assertThat(properties.path("reason_code").path("enum")).anyMatch(JsonNode::isNull);
+
+            JsonNode result = operations.path("/translations/{translationId}").path("get").path("responses").path("200");
+            String resultRef = result.path("content").elements().next().path("schema").path("$ref").asText();
+            assertThat(schemas.path(resultRef.substring(resultRef.lastIndexOf('/') + 1))
+                .path("properties").path("data").path("additionalProperties").asBoolean()).isTrue();
+            assertThat(result.path("description").asText()).contains("PENDING", "FAILED");
+        }
+    }
+
+    @Test
+    void 잘못된_캐시를_건너뛰고_유효한_번역을_재사용하며_비활성_미스는_503을_반환한다() throws Exception {
+        var resource = TranslationResource.article(TranslationType.ARTICLE_SUMMARY, 17);
+        var source = TranslationSource.of(resource,
+            TranslationSourceFields.summary(List.of(Map.of("icon", "📅", "text", "신청은 금요일까지입니다."))),
+            Map.of("item_0", "신청은 금요일까지입니다."), null);
+        doReturn(source).when(sourceReader).load(resource, null);
+        var valid = store.claim(resource, source.version(), SupportedLanguage.ENGLISH,
+            "solar-pro4", properties.getPromptVersion());
+        String validJson = objectMapper.writeValueAsString(Map.of("items",
+            List.of(Map.of("icon", "📅", "text", "Applications close on Friday."))));
+        store.succeed(valid.translation().id(), valid.ownerToken(), validJson);
+        var invalid = store.claim(resource, source.version(), SupportedLanguage.ENGLISH,
+            properties.getModel(), properties.getPromptVersion());
+        store.succeed(invalid.translation().id(), invalid.ownerToken(), objectMapper.writeValueAsString(source.data()));
+        boolean enabled = properties.isEnabled();
+        try {
+            properties.setEnabled(false);
+            mockMvc.perform(post(SUMMARY).contentType(MediaType.APPLICATION_JSON).content(body(source.version())))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.translation_id").value(valid.translation().id()))
+                .andExpect(jsonPath("$.data.items[0].text").value("Applications close on Friday."));
+            assertThat(store.findById(invalid.translation().id()).orElseThrow().translatedJson()).isNull();
+            assertThat(store.findById(valid.translation().id()).orElseThrow().translatedJson()).isEqualTo(validJson);
+
+            jdbc.update("UPDATE content_translations SET status = 'SUCCESS', translated_json = ? WHERE id = ?",
+                "not-json", invalid.translation().id());
+            mockMvc.perform(post(SUMMARY).contentType(MediaType.APPLICATION_JSON).content(body(source.version())))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.translation_id").value(valid.translation().id()));
+            assertThat(store.findById(invalid.translation().id()).orElseThrow().translatedJson()).isNull();
+
+            jdbc.update("UPDATE content_translations SET translated_json = NULL WHERE id = ?", valid.translation().id());
+            mockMvc.perform(post(SUMMARY).contentType(MediaType.APPLICATION_JSON).content(body(source.version())))
+                .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.reason_code").value("CONFIGURATION_ERROR"))
+                .andExpect(jsonPath("$.retryable").value(false)).andExpect(jsonPath("$.translation_id").isEmpty());
+            assertThat(store.findById(valid.translation().id()).orElseThrow().status())
+                .isEqualTo(TranslationStatus.FAILED);
+            verifyNoInteractions(aiClient);
+        } finally {
+            properties.setEnabled(enabled);
+        }
+    }
+
+    @Test
+    void 프롬프트_버전의_대소문자가_달라지면_이전_번역을_보존하고_새_버전으로_번역한다() throws Exception {
+        var resource = TranslationResource.article(TranslationType.ARTICLE_CONTENT, 17);
+        var source = TranslationSource.of(resource, TranslationSourceFields.message("<p>안녕하세요</p>"),
+            Map.of("text_0", "안녕하세요"), null);
+        doReturn(source).when(sourceReader).load(resource, null);
+        String prompt = properties.getPromptVersion();
+        boolean enabled = properties.isEnabled();
+        var legacy = store.claim(resource, source.version(), SupportedLanguage.ENGLISH, properties.getModel(), "v3");
+        String savedJson = objectMapper.writeValueAsString(Map.of("content", "<p>Hello</p>"));
+        store.succeed(legacy.translation().id(), legacy.ownerToken(), savedJson);
+        try {
+            properties.setPromptVersion("V3");
+            properties.setEnabled(false);
+            mockMvc.perform(post("/v2/articles/17/translations").contentType(MediaType.APPLICATION_JSON)
+                    .content(body(source.version())))
+                .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.reason_code").value("CONFIGURATION_ERROR"))
+                .andExpect(jsonPath("$.retryable").value(false));
+            verifyNoInteractions(aiClient);
+            properties.setEnabled(true);
+            when(aiClient.translate(source.texts(), SupportedLanguage.ENGLISH)).thenReturn(Map.of("text_0", "Greetings"));
+            var result = mockMvc.perform(post("/v2/articles/17/translations").contentType(MediaType.APPLICATION_JSON)
+                    .content(body(source.version())))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.content").value("<p>Greetings</p>"))
+                .andReturn();
+            String id = JsonAssertions.convertJsonNode(result).path("translation_id").asText();
+            assertThat(id).isNotEqualTo(legacy.translation().id());
+            assertThat(store.findById(id).orElseThrow().promptVersion()).isEqualTo("V3");
+            assertThat(store.findById(legacy.translation().id()).orElseThrow().translatedJson()).isEqualTo(savedJson);
+            properties.setPromptVersion("v3");
+            mockMvc.perform(post("/v2/articles/17/translations").contentType(MediaType.APPLICATION_JSON)
+                    .content(body(source.version())))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.translation_id").value(legacy.translation().id()));
+            verify(aiClient, times(1)).translate(source.texts(), SupportedLanguage.ENGLISH);
+        } finally {
+            properties.setPromptVersion(prompt);
+            properties.setEnabled(enabled);
+        }
+    }
+
+    @Test
+    void 모델_전환과_신규호출_중단_후에도_유효한_번역을_재사용한다() throws Exception {
+        var resource = TranslationResource.article(TranslationType.ARTICLE_CONTENT, 17);
+        var source = TranslationSource.of(resource, TranslationSourceFields.message("<p>안녕하세요</p>"),
+            Map.of("text_0", "안녕하세요"), null);
+        doReturn(source).when(sourceReader).load(resource, null);
+        var legacy = store.claim(resource, source.version(), SupportedLanguage.ENGLISH, "solar-pro4", properties.getPromptVersion());
+        String savedJson = objectMapper.writeValueAsString(Map.of("content", "<p>Hello</p>"));
+        store.succeed(legacy.translation().id(), legacy.ownerToken(), savedJson);
+        boolean enabled = properties.isEnabled();
+        String originalModel = properties.getModel();
+        String originalPrompt = properties.getPromptVersion();
+        try {
+            properties.setModel("gpt-6-luna");
+            properties.setEnabled(false);
+            mockMvc.perform(post("/v2/articles/17/translations").contentType(MediaType.APPLICATION_JSON)
+                    .content(body(source.version())))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.translation_id").value(legacy.translation().id()))
+                .andExpect(jsonPath("$.data.content").value("<p>Hello</p>"));
+            mockMvc.perform(get("/translations/{id}", legacy.translation().id()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("SUCCESS"));
+            mockMvc.perform(post("/v2/articles/17/translations").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"target_language\":\"ja-JP\",\"expected_source_version\":\"" + source.version() + "\"}"))
+                .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.reason_code").value("CONFIGURATION_ERROR"))
+                .andExpect(jsonPath("$.retryable").value(false)).andExpect(jsonPath("$.translation_id").isEmpty());
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM content_translations", Integer.class)).isEqualTo(1);
+            properties.setPromptVersion("v-test");
+            mockMvc.perform(get("/translations/{id}", legacy.translation().id()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("FAILED"));
+            assertThat(store.findById(legacy.translation().id()).orElseThrow().translatedJson()).isEqualTo(savedJson);
+            properties.setPromptVersion(originalPrompt);
+            mockMvc.perform(get("/translations/{id}", legacy.translation().id()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.content").value("<p>Hello</p>"));
+            verifyNoInteractions(aiClient);
+        } finally {
+            properties.setModel(originalModel);
+            properties.setPromptVersion(originalPrompt);
+            properties.setEnabled(enabled);
+        }
     }
 
     @Test
@@ -108,17 +263,17 @@ class TranslationApiTest extends AcceptanceTest {
             }
         });
         server.start();
-        var upstage = new UpstageProperties();
-        upstage.setApiKey("translation-test-key");
-        upstage.setApiBaseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/v1");
-        var client = new UpstageTranslationClient(objectMapper, upstage, properties);
+        var openAi = new OpenAiProperties();
+        openAi.setApiKey("translation-test-key");
+        openAi.setApiBaseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/v1");
+        var client = new OpenAiTranslationClient(objectMapper, openAi, properties, new SimpleMeterRegistry());
         when(aiClient.translate(source.texts(), SupportedLanguage.ENGLISH)).thenAnswer(invocation -> {
             assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
             return client.translate(source.texts(), SupportedLanguage.ENGLISH);
         });
         var executor = Executors.newSingleThreadExecutor();
         try {
-            // 프롬프트 교체 전 저장된 혼합 언어 결과는 ID로 직접 조회해도 반환하지 않는다.
+            // 이전 프롬프트 결과는 현재 프롬프트에서 반환하지 않지만 저장값은 보존한다.
             var legacy = store.claim(resource, source.version(), SupportedLanguage.ENGLISH, properties.getModel(), "v2");
             store.succeed(legacy.translation().id(), legacy.ownerToken(), objectMapper.writeValueAsString(
                 Map.of("items", List.of(Map.of("icon", "📅", "text", "Applications close ましょう.")))));
@@ -126,7 +281,7 @@ class TranslationApiTest extends AcceptanceTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("FAILED"))
                 .andExpect(jsonPath("$.reason_code").value("INVALID_TRANSLATION"))
                 .andExpect(jsonPath("$.retryable").value(true)).andExpect(jsonPath("$.data").isEmpty());
-            assertThat(store.findById(legacy.translation().id()).orElseThrow().translatedJson()).isNull();
+            assertThat(store.findById(legacy.translation().id()).orElseThrow().translatedJson()).isNotNull();
 
             var first = executor.submit(() -> mockMvc.perform(post(SUMMARY)
                     .contentType(MediaType.APPLICATION_JSON).content(body(source.version())))
@@ -153,8 +308,8 @@ class TranslationApiTest extends AcceptanceTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.items[0].text").value(translated))
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
             assertThat(calls.get()).isEqualTo(1);
-            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM content_translations WHERE status = 'SUCCESS'", Integer.class))
-                .isEqualTo(1);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM content_translations WHERE status = 'SUCCESS' AND prompt_version = ?",
+                Integer.class, properties.getPromptVersion())).isEqualTo(1);
 
             String savedJson = jdbc.queryForObject("SELECT translated_json FROM content_translations WHERE id = ?",
                 String.class, id);
@@ -172,9 +327,6 @@ class TranslationApiTest extends AcceptanceTest {
                 .andExpect(jsonPath("$.data.items[0].text").value(translated));
 
             jdbc.update("UPDATE content_translations SET translated_json = ? WHERE id = ?", originalJson, id);
-            mockMvc.perform(post(SUMMARY).contentType(MediaType.APPLICATION_JSON).content(body(source.version())))
-                .andExpect(status().isBadGateway()).andExpect(jsonPath("$.status").value("FAILED"))
-                .andExpect(jsonPath("$.reason_code").value("INVALID_TRANSLATION"));
             mockMvc.perform(post(SUMMARY).contentType(MediaType.APPLICATION_JSON).content(body(source.version())))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("SUCCESS"))
                 .andExpect(jsonPath("$.translation_id").value(id))
@@ -268,10 +420,6 @@ class TranslationApiTest extends AcceptanceTest {
 
         jdbc.update("UPDATE content_translations SET translated_json = ? WHERE id = ?", incorrectJson, id);
         mockMvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body(source.version())))
-            .andExpect(status().isBadGateway()).andExpect(jsonPath("$.status").value("FAILED"))
-            .andExpect(jsonPath("$.reason_code").value("INVALID_TRANSLATION"))
-            .andExpect(jsonPath("$.retryable").value(true)).andExpect(jsonPath("$.data").isEmpty());
-        mockMvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body(source.version())))
             .andExpect(status().isOk()).andExpect(jsonPath("$.translation_id").value(id))
             .andExpect(jsonPath("$.data.menu[0]").value("★₩1,000 Breakfast★"));
         verify(aiClient, times(2)).translate(translationInput, SupportedLanguage.ENGLISH);
@@ -362,10 +510,10 @@ class TranslationApiTest extends AcceptanceTest {
         });
         server.start();
         try {
-            var upstage = new UpstageProperties();
-            upstage.setApiKey("translation-test-key");
-            upstage.setApiBaseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/v1");
-            var client = new UpstageTranslationClient(objectMapper, upstage, properties);
+            var openAi = new OpenAiProperties();
+            openAi.setApiKey("translation-test-key");
+            openAi.setApiBaseUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/v1");
+            var client = new OpenAiTranslationClient(objectMapper, openAi, properties, new SimpleMeterRegistry());
             when(aiClient.translate(source.texts(), SupportedLanguage.ENGLISH))
                 .thenAnswer(invocation -> client.translate(source.texts(), SupportedLanguage.ENGLISH));
             var rejected = mockMvc.perform(post(LOST).contentType(MediaType.APPLICATION_JSON).content(body(source.version())))

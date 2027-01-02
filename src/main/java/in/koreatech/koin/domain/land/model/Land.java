@@ -294,45 +294,13 @@ public class Land extends BaseEntity {
         this.address = address;
     }
 
-    public void updateListingInfoIfPresent(String description, Integer floor, String deposit, String monthlyFee,
-        String charterFee, String managementFee, Boolean optRefrigerator, Boolean optCloset, Boolean optTv,
-        Boolean optMicrowave, Boolean optGasRange, Boolean optInduction, Boolean optWaterPurifier,
-        Boolean optAirConditioner, Boolean optWasher, Boolean optBed, Boolean optDesk, Boolean optShoeCloset,
-        Boolean optElectronicDoorLocks, Boolean optBidet, Boolean optVeranda, Boolean optElevator) {
-        this.description = keepIfNull(description, this.description);
-        this.floor = keepIfNull(floor, this.floor);
-        this.deposit = keepIfNull(deposit, this.deposit);
-        this.monthlyFee = keepIfNull(monthlyFee, this.monthlyFee);
-        this.charterFee = keepIfNull(charterFee, this.charterFee);
-        this.managementFee = keepIfNull(managementFee, this.managementFee);
-        this.optRefrigerator = keepIfNull(optRefrigerator, this.optRefrigerator);
-        this.optCloset = keepIfNull(optCloset, this.optCloset);
-        this.optTv = keepIfNull(optTv, this.optTv);
-        this.optMicrowave = keepIfNull(optMicrowave, this.optMicrowave);
-        this.optGasRange = keepIfNull(optGasRange, this.optGasRange);
-        this.optInduction = keepIfNull(optInduction, this.optInduction);
-        this.optWaterPurifier = keepIfNull(optWaterPurifier, this.optWaterPurifier);
-        this.optAirConditioner = keepIfNull(optAirConditioner, this.optAirConditioner);
-        this.optWasher = keepIfNull(optWasher, this.optWasher);
-        this.optBed = keepIfNull(optBed, this.optBed);
-        this.optDesk = keepIfNull(optDesk, this.optDesk);
-        this.optShoeCloset = keepIfNull(optShoeCloset, this.optShoeCloset);
-        this.optElectronicDoorLocks = keepIfNull(optElectronicDoorLocks, this.optElectronicDoorLocks);
-        this.optBidet = keepIfNull(optBidet, this.optBidet);
-        this.optVeranda = keepIfNull(optVeranda, this.optVeranda);
-        this.optElevator = keepIfNull(optElevator, this.optElevator);
-    }
-
     public void updateRentTypeAvailabilityIfPresent(Boolean isMonthlyAvailable, Boolean isCharterAvailable) {
-        this.isMonthlyAvailable = keepIfNull(isMonthlyAvailable, this.isMonthlyAvailable);
-        this.isCharterAvailable = keepIfNull(isCharterAvailable, this.isCharterAvailable);
-    }
-
-    private static <T> T keepIfNull(T newValue, T currentValue) {
-        if (newValue == null) {
-            return currentValue;
+        if (isMonthlyAvailable != null) {
+            this.isMonthlyAvailable = isMonthlyAvailable;
         }
-        return newValue;
+        if (isCharterAvailable != null) {
+            this.isCharterAvailable = isCharterAvailable;
+        }
     }
 
     private static String toStringOrNull(Double value) {

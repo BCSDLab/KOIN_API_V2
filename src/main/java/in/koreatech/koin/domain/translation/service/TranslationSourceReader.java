@@ -18,6 +18,7 @@ import in.koreatech.koin.domain.community.article.dto.ArticleAiSummaryResponse;
 import in.koreatech.koin.domain.community.article.exception.ArticleNotFoundException;
 import in.koreatech.koin.domain.community.article.repository.ArticleRepository;
 import in.koreatech.koin.domain.community.article.repository.LostItemArticleRepository;
+import in.koreatech.koin.domain.community.article.service.ArticleContentResolver;
 import in.koreatech.koin.domain.community.article.service.summary.ArticleAiSummaryService;
 import in.koreatech.koin.domain.community.lostitem.chatmessage.repository.ChatMessageRedisRepository;
 import in.koreatech.koin.domain.community.lostitem.chatroom.repository.LostItemChatRoomInfoRepository;
@@ -33,7 +34,6 @@ import in.koreatech.koin.domain.user.repository.UserRepository;
 import in.koreatech.koin.global.auth.exception.AuthenticationException;
 import in.koreatech.koin.global.auth.exception.AuthorizationException;
 import in.koreatech.koin.global.exception.CustomException;
-import in.koreatech.koin.infrastructure.s3.client.S3ClientWrapper;
 import lombok.RequiredArgsConstructor;
 import in.koreatech.koin.domain.dining.repository.DiningRepository;
 import in.koreatech.koin.domain.shop.repository.shop.ShopRepository;
@@ -51,7 +51,7 @@ public class TranslationSourceReader {
     private final ArticleRepository articleRepository;
     private final LostItemArticleRepository lostItemArticleRepository;
     private final ArticleAiSummaryService summaryService;
-    private final S3ClientWrapper s3Client;
+    private final ArticleContentResolver articleContentResolver;
     private final TeamRecruitmentRepository recruitmentRepository;
     private final LostItemChatRoomInfoRepository lostItemRoomRepository;
     private final LostItemChatUserBlockService blockService;
@@ -69,7 +69,7 @@ public class TranslationSourceReader {
     private final CallvanParticipantRepository callvanParticipantRepository;
     private final CallvanChatMessageRepository callvanMessageRepository;
 
-    // Solar 호출 전후 각각 새 영속성 컨텍스트에서 원문과 접근 권한을 확인한다.
+    // 외부 AI 호출 전후 각각 새 영속성 컨텍스트에서 원문과 접근 권한을 확인한다.
     @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
     public TranslationSource load(TranslationResource resource, Integer userId) {
         return switch (resource.type()) {
@@ -94,11 +94,7 @@ public class TranslationSourceReader {
 
     private TranslationSource articleContent(TranslationResource resource) {
         var article = articleRepository.getById(integerId(resource));
-        String content = article.getContent();
-        String url = content == null ? null : content.trim();
-        if (s3Client.isCustomDomainUrl(url)) {
-            content = s3Client.getContentFromCustomDomainUrl(url);
-        }
+        String content = articleContentResolver.resolve(article.getContent());
         var texts = ArticleHtmlTranslation.texts(content);
         return TranslationSource.of(resource, TranslationSourceFields.message(content), texts,
             texts.isEmpty() ? TranslationReason.UNSUPPORTED_CONTENT : null);
@@ -236,11 +232,7 @@ public class TranslationSourceReader {
 
     private TranslationSource summary(TranslationResource resource) {
         var article = articleRepository.getById(integerId(resource));
-        String content = article.getContent();
-        String contentUrl = content == null ? null : content.trim();
-        if (s3Client.isCustomDomainUrl(contentUrl)) {
-            content = s3Client.getContentFromCustomDomainUrl(contentUrl);
-        }
+        String content = articleContentResolver.resolve(article.getContent());
         var response = ArticleAiSummaryResponse.from(summaryService.readReadySummary(article, content));
         var items = response.items().stream()
             .map(item -> Map.<String, Object>of("icon", item.icon(), "text", item.text())).toList();

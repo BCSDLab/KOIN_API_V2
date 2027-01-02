@@ -156,7 +156,7 @@ class AdminLandApiTest extends AcceptanceTest {
     }
 
     @Test
-    void 관리자_권한으로_복덕방을_추가한다() throws Exception {
+    void 복덕방을_등록할_때_숨긴_항목을_보내도_저장하지_않는다() throws Exception {
         String jsonBody = """
             {
                 "name": "금실타운",
@@ -202,9 +202,13 @@ class AdminLandApiTest extends AcceptanceTest {
         SoftAssertions.assertSoftly(softly -> {
             softly.assertThat(savedLand.getName()).isEqualTo("금실타운");
             softly.assertThat(savedLand.getAddress()).isEqualTo("충청남도 천안시 동남구 병천면");
-            softly.assertThat(savedLand.getDescription()).isEqualTo("1년 계약시 20만원 할인");
-            softly.assertThat(savedLand.getMonthlyFee()).isEqualTo("200만원 (6개월)");
-            softly.assertThat(savedLand.isOptRefrigerator()).as("opt_refrigerator가 누락될 경우 false 반환여부").isEqualTo(false);
+            softly.assertThat(savedLand.getDescription()).isNull();
+            softly.assertThat(savedLand.getFloor()).isNull();
+            softly.assertThat(savedLand.getDeposit()).isNull();
+            softly.assertThat(savedLand.getMonthlyFee()).isNull();
+            softly.assertThat(savedLand.getCharterFee()).isNull();
+            softly.assertThat(savedLand.getManagementFee()).isNull();
+            softly.assertThat(savedLand.isOptCloset()).isFalse();
         });
     }
 
@@ -324,21 +328,7 @@ class AdminLandApiTest extends AcceptanceTest {
                 "longitude": "126.556",
                 "phone": "010-1234-5679",
                 "image_urls": ["http://newimage1.com", "http://newimage2.com"],
-                "address": "서울시 강남구 신사동",
-                "description": "신안빌 수정 설명",
-                "floor": 5,
-                "deposit": "50",
-                "monthly_fee": "150만원",
-                "charter_fee": "5000",
-                "management_fee": "150",
-                "opt_closet": true,
-                "opt_tv": false,
-                "opt_microwave": true,
-                "opt_gas_range": false,
-                "opt_induction": true,
-                "opt_water_purifier": false,
-                "opt_air_conditioner": true,
-                "opt_washer": true
+                "address": "서울시 강남구 신사동"
             }
             """;
 
@@ -362,20 +352,6 @@ class AdminLandApiTest extends AcceptanceTest {
             softly.assertThat(updatedLand.getPhone()).isEqualTo("010-1234-5679");
             softly.assertThat(updatedLand.getImageUrls()).containsAnyOf("http://newimage1.com", "http://newimage2.com");
             softly.assertThat(updatedLand.getAddress()).isEqualTo("서울시 강남구 신사동");
-            softly.assertThat(updatedLand.getDescription()).isEqualTo("신안빌 수정 설명");
-            softly.assertThat(updatedLand.getFloor()).isEqualTo(5);
-            softly.assertThat(updatedLand.getDeposit()).isEqualTo("50");
-            softly.assertThat(updatedLand.getMonthlyFee()).isEqualTo("150만원");
-            softly.assertThat(updatedLand.getCharterFee()).isEqualTo("5000");
-            softly.assertThat(updatedLand.getManagementFee()).isEqualTo("150");
-            softly.assertThat(updatedLand.isOptCloset()).isTrue();
-            softly.assertThat(updatedLand.isOptTv()).isFalse();
-            softly.assertThat(updatedLand.isOptMicrowave()).isTrue();
-            softly.assertThat(updatedLand.isOptGasRange()).isFalse();
-            softly.assertThat(updatedLand.isOptInduction()).isTrue();
-            softly.assertThat(updatedLand.isOptWaterPurifier()).isFalse();
-            softly.assertThat(updatedLand.isOptAirConditioner()).isTrue();
-            softly.assertThat(updatedLand.isOptWasher()).isTrue();
             softly.assertThat(updatedLand.isDeleted()).isEqualTo(false);
         });
     }
@@ -404,7 +380,7 @@ class AdminLandApiTest extends AcceptanceTest {
     }
 
     @Test
-    void 복덕방을_수정할_때_숨긴_항목을_보내지_않으면_기존_값을_유지한다() throws Exception {
+    void 복덕방을_수정할_때_숨긴_항목을_보내도_기존_값을_유지한다() throws Exception {
         Land land = adminLandRepository.save(
             Land.builder()
                 .internalName("보존빌")
@@ -426,6 +402,15 @@ class AdminLandApiTest extends AcceptanceTest {
         );
         Map<String, Object> request = 필수값만_있는_요청("보존빌");
         request.put("phone", "041-222-2222");
+        request.put("description", "변경된 설명");
+        request.put("floor", 4);
+        request.put("deposit", "500");
+        request.put("monthly_fee", "50");
+        request.put("charter_fee", "7000");
+        request.put("management_fee", "10");
+        request.put("opt_refrigerator", false);
+        request.put("opt_washer", false);
+        request.put("opt_tv", true);
 
         수정한다(land.getId(), request).andExpect(status().isOk());
 

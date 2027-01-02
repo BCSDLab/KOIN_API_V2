@@ -20,7 +20,7 @@ import jakarta.validation.Valid;
 
 @Tag(name = "(Normal) Translation: 번역", description = "콘텐츠 번역 및 결과 조회")
 @ApiResponses({
-    @ApiResponse(responseCode = "200", description = "SUCCESS: 번역 완료. 일시 오류·번역 검증 실패는 전체 25초 안에서 기본 1회 추가 시도합니다."),
+    @ApiResponse(responseCode = "200", description = "POST: 번역 완료. GET: 저장 결과 상태 조회 성공(SUCCESS·PENDING·FAILED)."),
     @ApiResponse(responseCode = "400", description = "필수값·언어 코드·원문 버전 형식 오류",
         content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
     @ApiResponse(responseCode = "401", description = "쪽지 번역에 본인 인증이 필요합니다.",
@@ -84,9 +84,9 @@ public interface TranslationApi {
     @ApiResponses({
         @ApiResponse(responseCode = "202", description = "PENDING: Retry-After 이후 GET /translations/{translationId}로 조회합니다."),
         @ApiResponse(responseCode = "422", description = "UNAVAILABLE: UNSUPPORTED_CONTENT(번역 대상 없음), INPUT_TOO_LONG(8,000자 초과). 원문을 유지합니다."),
-        @ApiResponse(responseCode = "502", description = "FAILED: MISSING_TRANSLATION(번역 누락), INVALID_TRANSLATION(잘못된 결과), UPSTREAM_REJECTED(Solar 요청 거절). retryable=true일 때만 Retry-After 이후 POST로 재시도합니다."),
-        @ApiResponse(responseCode = "503", description = "TEMPORARY_ERROR(일시 장애), RATE_LIMITED(서버·Solar 호출 제한), CONFIGURATION_ERROR(서버 설정 오류), SOURCE_NOT_READY(원문 준비 전). retryable과 Retry-After를 확인합니다. 원문 준비 전에는 원문을 다시 조회합니다."),
-        @ApiResponse(responseCode = "504", description = "FAILED/TIMEOUT: Solar 호출·재시도·대기를 합친 제한 시간(기본 25초) 초과. 원문을 유지하고 Retry-After 이후 POST로 재시도합니다.")
+        @ApiResponse(responseCode = "502", description = "FAILED: MISSING_TRANSLATION(번역 누락), INVALID_TRANSLATION(잘못된 결과), UPSTREAM_REJECTED(외부 AI 요청 거절). retryable=true일 때만 Retry-After 이후 POST로 재시도합니다."),
+        @ApiResponse(responseCode = "503", description = "TEMPORARY_ERROR(일시 장애), RATE_LIMITED(서버·외부 AI 호출 제한), CONFIGURATION_ERROR(외부 호출 비활성화 또는 서버 설정 오류), SOURCE_NOT_READY(원문 준비 전). retryable과 Retry-After를 확인합니다. 원문 준비 전에는 원문을 다시 조회합니다."),
+        @ApiResponse(responseCode = "504", description = "FAILED/TIMEOUT: 외부 AI 호출·재시도·대기를 합친 제한 시간(기본 25초) 초과. 원문을 유지하고 Retry-After 이후 POST로 재시도합니다.")
     })
     @PostMapping("/shops/{shopId}/menus/categories/{id}/translations")
     ResponseEntity<TranslationResponse<TranslationData.Name>> shopMenuCategory(
@@ -105,9 +105,9 @@ public interface TranslationApi {
     @ApiResponses({
         @ApiResponse(responseCode = "202", description = "PENDING: Retry-After 이후 GET /translations/{translationId}로 조회합니다."),
         @ApiResponse(responseCode = "422", description = "UNAVAILABLE: UNSUPPORTED_CONTENT(번역 대상 없음), INPUT_TOO_LONG(8,000자 초과). 원문을 유지합니다."),
-        @ApiResponse(responseCode = "502", description = "FAILED: MISSING_TRANSLATION(번역 누락), INVALID_TRANSLATION(잘못된 결과), UPSTREAM_REJECTED(Solar 요청 거절). retryable=true일 때만 Retry-After 이후 POST로 재시도합니다."),
-        @ApiResponse(responseCode = "503", description = "TEMPORARY_ERROR(일시 장애), RATE_LIMITED(서버·Solar 호출 제한), CONFIGURATION_ERROR(서버 설정 오류), SOURCE_NOT_READY(원문 준비 전). retryable과 Retry-After를 확인합니다. 원문 준비 전에는 원문을 다시 조회합니다."),
-        @ApiResponse(responseCode = "504", description = "FAILED/TIMEOUT: Solar 호출·재시도·대기를 합친 제한 시간(기본 25초) 초과. 원문을 유지하고 Retry-After 이후 POST로 재시도합니다.")
+        @ApiResponse(responseCode = "502", description = "FAILED: MISSING_TRANSLATION(번역 누락), INVALID_TRANSLATION(잘못된 결과), UPSTREAM_REJECTED(외부 AI 요청 거절). retryable=true일 때만 Retry-After 이후 POST로 재시도합니다."),
+        @ApiResponse(responseCode = "503", description = "TEMPORARY_ERROR(일시 장애), RATE_LIMITED(서버·외부 AI 호출 제한), CONFIGURATION_ERROR(외부 호출 비활성화 또는 서버 설정 오류), SOURCE_NOT_READY(원문 준비 전). retryable과 Retry-After를 확인합니다. 원문 준비 전에는 원문을 다시 조회합니다."),
+        @ApiResponse(responseCode = "504", description = "FAILED/TIMEOUT: 외부 AI 호출·재시도·대기를 합친 제한 시간(기본 25초) 초과. 원문을 유지하고 Retry-After 이후 POST로 재시도합니다.")
     })
     @PostMapping("/order/shop/{orderableShopId}/menus/groups/{id}/translations")
     ResponseEntity<TranslationResponse<TranslationData.Name>> orderableShopMenuGroup(
@@ -126,9 +126,9 @@ public interface TranslationApi {
     @ApiResponses({
         @ApiResponse(responseCode = "202", description = "PENDING: Retry-After 이후 GET /translations/{translationId}로 조회합니다."),
         @ApiResponse(responseCode = "422", description = "UNAVAILABLE: UNSUPPORTED_CONTENT(번역 대상 없음), INPUT_TOO_LONG(8,000자 초과). 원문을 유지합니다."),
-        @ApiResponse(responseCode = "502", description = "FAILED: MISSING_TRANSLATION(번역 누락), INVALID_TRANSLATION(잘못된 결과), UPSTREAM_REJECTED(Solar 요청 거절). retryable=true일 때만 Retry-After 이후 POST로 재시도합니다."),
-        @ApiResponse(responseCode = "503", description = "TEMPORARY_ERROR(일시 장애), RATE_LIMITED(서버·Solar 호출 제한), CONFIGURATION_ERROR(서버 설정 오류), SOURCE_NOT_READY(원문 준비 전). retryable과 Retry-After를 확인합니다. 원문 준비 전에는 원문을 다시 조회합니다."),
-        @ApiResponse(responseCode = "504", description = "FAILED/TIMEOUT: Solar 호출·재시도·대기를 합친 제한 시간(기본 25초) 초과. 원문을 유지하고 Retry-After 이후 POST로 재시도합니다.")
+        @ApiResponse(responseCode = "502", description = "FAILED: MISSING_TRANSLATION(번역 누락), INVALID_TRANSLATION(잘못된 결과), UPSTREAM_REJECTED(외부 AI 요청 거절). retryable=true일 때만 Retry-After 이후 POST로 재시도합니다."),
+        @ApiResponse(responseCode = "503", description = "TEMPORARY_ERROR(일시 장애), RATE_LIMITED(서버·외부 AI 호출 제한), CONFIGURATION_ERROR(외부 호출 비활성화 또는 서버 설정 오류), SOURCE_NOT_READY(원문 준비 전). retryable과 Retry-After를 확인합니다. 원문 준비 전에는 원문을 다시 조회합니다."),
+        @ApiResponse(responseCode = "504", description = "FAILED/TIMEOUT: 외부 AI 호출·재시도·대기를 합친 제한 시간(기본 25초) 초과. 원문을 유지하고 Retry-After 이후 POST로 재시도합니다.")
     })
     @PostMapping("/order/shop/{orderableShopId}/menus/{orderableShopMenuId}/translations")
     ResponseEntity<TranslationResponse<TranslationData.OrderableShopMenu>> orderableShopMenu(
@@ -148,9 +148,9 @@ public interface TranslationApi {
     @ApiResponses({
         @ApiResponse(responseCode = "202", description = "PENDING: Retry-After 이후 GET /translations/{translationId}로 조회합니다."),
         @ApiResponse(responseCode = "422", description = "UNAVAILABLE: UNSUPPORTED_CONTENT(번역 대상 없음), INPUT_TOO_LONG(8,000자 초과). 원문을 유지합니다."),
-        @ApiResponse(responseCode = "502", description = "FAILED: MISSING_TRANSLATION(번역 누락), INVALID_TRANSLATION(잘못된 결과), UPSTREAM_REJECTED(Solar 요청 거절). retryable=true일 때만 Retry-After 이후 POST로 재시도합니다."),
-        @ApiResponse(responseCode = "503", description = "TEMPORARY_ERROR(일시 장애), RATE_LIMITED(서버·Solar 호출 제한), CONFIGURATION_ERROR(서버 설정 오류), SOURCE_NOT_READY(원문 준비 전). retryable과 Retry-After를 확인합니다. 원문 준비 전에는 원문을 다시 조회합니다."),
-        @ApiResponse(responseCode = "504", description = "FAILED/TIMEOUT: Solar 호출·재시도·대기를 합친 제한 시간(기본 25초) 초과. 원문을 유지하고 Retry-After 이후 POST로 재시도합니다.")
+        @ApiResponse(responseCode = "502", description = "FAILED: MISSING_TRANSLATION(번역 누락), INVALID_TRANSLATION(잘못된 결과), UPSTREAM_REJECTED(외부 AI 요청 거절). retryable=true일 때만 Retry-After 이후 POST로 재시도합니다."),
+        @ApiResponse(responseCode = "503", description = "TEMPORARY_ERROR(일시 장애), RATE_LIMITED(서버·외부 AI 호출 제한), CONFIGURATION_ERROR(외부 호출 비활성화 또는 서버 설정 오류), SOURCE_NOT_READY(원문 준비 전). retryable과 Retry-After를 확인합니다. 원문 준비 전에는 원문을 다시 조회합니다."),
+        @ApiResponse(responseCode = "504", description = "FAILED/TIMEOUT: 외부 AI 호출·재시도·대기를 합친 제한 시간(기본 25초) 초과. 원문을 유지하고 Retry-After 이후 POST로 재시도합니다.")
     })
     @PostMapping("/shops/{id}/info/translations")
     ResponseEntity<TranslationResponse<TranslationData.ShopInfo>> shopInfo(
@@ -169,9 +169,9 @@ public interface TranslationApi {
     @ApiResponses({
         @ApiResponse(responseCode = "202", description = "PENDING: Retry-After 이후 GET /translations/{translationId}로 조회합니다."),
         @ApiResponse(responseCode = "422", description = "UNAVAILABLE: UNSUPPORTED_CONTENT(번역 대상 없음), INPUT_TOO_LONG(8,000자 초과). 원문을 유지합니다."),
-        @ApiResponse(responseCode = "502", description = "FAILED: MISSING_TRANSLATION(번역 누락), INVALID_TRANSLATION(잘못된 결과), UPSTREAM_REJECTED(Solar 요청 거절). retryable=true일 때만 Retry-After 이후 POST로 재시도합니다."),
-        @ApiResponse(responseCode = "503", description = "TEMPORARY_ERROR(일시 장애), RATE_LIMITED(서버·Solar 호출 제한), CONFIGURATION_ERROR(서버 설정 오류), SOURCE_NOT_READY(원문 준비 전). retryable과 Retry-After를 확인합니다. 원문 준비 전에는 원문을 다시 조회합니다."),
-        @ApiResponse(responseCode = "504", description = "FAILED/TIMEOUT: Solar 호출·재시도·대기를 합친 제한 시간(기본 25초) 초과. 원문을 유지하고 Retry-After 이후 POST로 재시도합니다.")
+        @ApiResponse(responseCode = "502", description = "FAILED: MISSING_TRANSLATION(번역 누락), INVALID_TRANSLATION(잘못된 결과), UPSTREAM_REJECTED(외부 AI 요청 거절). retryable=true일 때만 Retry-After 이후 POST로 재시도합니다."),
+        @ApiResponse(responseCode = "503", description = "TEMPORARY_ERROR(일시 장애), RATE_LIMITED(서버·외부 AI 호출 제한), CONFIGURATION_ERROR(외부 호출 비활성화 또는 서버 설정 오류), SOURCE_NOT_READY(원문 준비 전). retryable과 Retry-After를 확인합니다. 원문 준비 전에는 원문을 다시 조회합니다."),
+        @ApiResponse(responseCode = "504", description = "FAILED/TIMEOUT: 외부 AI 호출·재시도·대기를 합친 제한 시간(기본 25초) 초과. 원문을 유지하고 Retry-After 이후 POST로 재시도합니다.")
     })
     @PostMapping("/dinings/{id}/translations")
     ResponseEntity<TranslationResponse<TranslationData.Dining>> dining(
@@ -190,9 +190,9 @@ public interface TranslationApi {
     @ApiResponses({
         @ApiResponse(responseCode = "202", description = "PENDING: Retry-After 이후 GET /translations/{translationId}로 조회합니다."),
         @ApiResponse(responseCode = "422", description = "UNAVAILABLE: UNSUPPORTED_CONTENT(번역 대상 없음), INPUT_TOO_LONG(8,000자 초과). 원문을 유지합니다."),
-        @ApiResponse(responseCode = "502", description = "FAILED: MISSING_TRANSLATION(번역 누락), INVALID_TRANSLATION(잘못된 결과), UPSTREAM_REJECTED(Solar 요청 거절). retryable=true일 때만 Retry-After 이후 POST로 재시도합니다."),
-        @ApiResponse(responseCode = "503", description = "TEMPORARY_ERROR(일시 장애), RATE_LIMITED(서버·Solar 호출 제한), CONFIGURATION_ERROR(서버 설정 오류), SOURCE_NOT_READY(원문 준비 전). retryable과 Retry-After를 확인합니다. 원문 준비 전에는 원문을 다시 조회합니다."),
-        @ApiResponse(responseCode = "504", description = "FAILED/TIMEOUT: Solar 호출·재시도·대기를 합친 제한 시간(기본 25초) 초과. 원문을 유지하고 Retry-After 이후 POST로 재시도합니다.")
+        @ApiResponse(responseCode = "502", description = "FAILED: MISSING_TRANSLATION(번역 누락), INVALID_TRANSLATION(잘못된 결과), UPSTREAM_REJECTED(외부 AI 요청 거절). retryable=true일 때만 Retry-After 이후 POST로 재시도합니다."),
+        @ApiResponse(responseCode = "503", description = "TEMPORARY_ERROR(일시 장애), RATE_LIMITED(서버·외부 AI 호출 제한), CONFIGURATION_ERROR(외부 호출 비활성화 또는 서버 설정 오류), SOURCE_NOT_READY(원문 준비 전). retryable과 Retry-After를 확인합니다. 원문 준비 전에는 원문을 다시 조회합니다."),
+        @ApiResponse(responseCode = "504", description = "FAILED/TIMEOUT: 외부 AI 호출·재시도·대기를 합친 제한 시간(기본 25초) 초과. 원문을 유지하고 Retry-After 이후 POST로 재시도합니다.")
     })
     @PostMapping("/shops/{id}/translations")
     ResponseEntity<TranslationResponse<TranslationData.Shop>> shop(
@@ -211,9 +211,9 @@ public interface TranslationApi {
     @ApiResponses({
         @ApiResponse(responseCode = "202", description = "PENDING: Retry-After 이후 GET /translations/{translationId}로 조회합니다."),
         @ApiResponse(responseCode = "422", description = "UNAVAILABLE: UNSUPPORTED_CONTENT(번역 대상 없음), INPUT_TOO_LONG(8,000자 초과). 원문을 유지합니다."),
-        @ApiResponse(responseCode = "502", description = "FAILED: MISSING_TRANSLATION(번역 누락), INVALID_TRANSLATION(잘못된 결과), UPSTREAM_REJECTED(Solar 요청 거절). retryable=true일 때만 Retry-After 이후 POST로 재시도합니다."),
-        @ApiResponse(responseCode = "503", description = "TEMPORARY_ERROR(일시 장애), RATE_LIMITED(서버·Solar 호출 제한), CONFIGURATION_ERROR(서버 설정 오류), SOURCE_NOT_READY(원문 준비 전). retryable과 Retry-After를 확인합니다. 원문 준비 전에는 원문을 다시 조회합니다."),
-        @ApiResponse(responseCode = "504", description = "FAILED/TIMEOUT: Solar 호출·재시도·대기를 합친 제한 시간(기본 25초) 초과. 원문을 유지하고 Retry-After 이후 POST로 재시도합니다.")
+        @ApiResponse(responseCode = "502", description = "FAILED: MISSING_TRANSLATION(번역 누락), INVALID_TRANSLATION(잘못된 결과), UPSTREAM_REJECTED(외부 AI 요청 거절). retryable=true일 때만 Retry-After 이후 POST로 재시도합니다."),
+        @ApiResponse(responseCode = "503", description = "TEMPORARY_ERROR(일시 장애), RATE_LIMITED(서버·외부 AI 호출 제한), CONFIGURATION_ERROR(외부 호출 비활성화 또는 서버 설정 오류), SOURCE_NOT_READY(원문 준비 전). retryable과 Retry-After를 확인합니다. 원문 준비 전에는 원문을 다시 조회합니다."),
+        @ApiResponse(responseCode = "504", description = "FAILED/TIMEOUT: 외부 AI 호출·재시도·대기를 합친 제한 시간(기본 25초) 초과. 원문을 유지하고 Retry-After 이후 POST로 재시도합니다.")
     })
     @PostMapping("/shops/{shopId}/menus/{id}/translations")
     ResponseEntity<TranslationResponse<TranslationData.ShopMenu>> shopMenu(
@@ -232,9 +232,9 @@ public interface TranslationApi {
     @ApiResponses({
         @ApiResponse(responseCode = "202", description = "PENDING: Retry-After 이후 GET /translations/{translationId}로 조회합니다."),
         @ApiResponse(responseCode = "422", description = "UNAVAILABLE: UNSUPPORTED_CONTENT(번역 대상 없음), INPUT_TOO_LONG(8,000자 초과). 원문을 유지합니다."),
-        @ApiResponse(responseCode = "502", description = "FAILED: MISSING_TRANSLATION(번역 누락), INVALID_TRANSLATION(잘못된 결과), UPSTREAM_REJECTED(Solar 요청 거절). retryable=true일 때만 Retry-After 이후 POST로 재시도합니다."),
-        @ApiResponse(responseCode = "503", description = "TEMPORARY_ERROR(일시 장애), RATE_LIMITED(서버·Solar 호출 제한), CONFIGURATION_ERROR(서버 설정 오류), SOURCE_NOT_READY(원문 준비 전). retryable과 Retry-After를 확인합니다. 원문 준비 전에는 원문을 다시 조회합니다."),
-        @ApiResponse(responseCode = "504", description = "FAILED/TIMEOUT: Solar 호출·재시도·대기를 합친 제한 시간(기본 25초) 초과. 원문을 유지하고 Retry-After 이후 POST로 재시도합니다.")
+        @ApiResponse(responseCode = "502", description = "FAILED: MISSING_TRANSLATION(번역 누락), INVALID_TRANSLATION(잘못된 결과), UPSTREAM_REJECTED(외부 AI 요청 거절). retryable=true일 때만 Retry-After 이후 POST로 재시도합니다."),
+        @ApiResponse(responseCode = "503", description = "TEMPORARY_ERROR(일시 장애), RATE_LIMITED(서버·외부 AI 호출 제한), CONFIGURATION_ERROR(외부 호출 비활성화 또는 서버 설정 오류), SOURCE_NOT_READY(원문 준비 전). retryable과 Retry-After를 확인합니다. 원문 준비 전에는 원문을 다시 조회합니다."),
+        @ApiResponse(responseCode = "504", description = "FAILED/TIMEOUT: 외부 AI 호출·재시도·대기를 합친 제한 시간(기본 25초) 초과. 원문을 유지하고 Retry-After 이후 POST로 재시도합니다.")
     })
     @PostMapping("/v2/articles/{id}/ai-summary/translations")
     ResponseEntity<TranslationResponse<TranslationData.Summary>> summary(
@@ -253,9 +253,9 @@ public interface TranslationApi {
     @ApiResponses({
         @ApiResponse(responseCode = "202", description = "PENDING: Retry-After 이후 GET /translations/{translationId}로 조회합니다."),
         @ApiResponse(responseCode = "422", description = "UNAVAILABLE: UNSUPPORTED_CONTENT(번역 대상 없음), INPUT_TOO_LONG(8,000자 초과). 원문을 유지합니다."),
-        @ApiResponse(responseCode = "502", description = "FAILED: MISSING_TRANSLATION(번역 누락), INVALID_TRANSLATION(잘못된 결과), UPSTREAM_REJECTED(Solar 요청 거절). retryable=true일 때만 Retry-After 이후 POST로 재시도합니다."),
-        @ApiResponse(responseCode = "503", description = "TEMPORARY_ERROR(일시 장애), RATE_LIMITED(서버·Solar 호출 제한), CONFIGURATION_ERROR(서버 설정 오류), SOURCE_NOT_READY(원문 준비 전). retryable과 Retry-After를 확인합니다. 원문 준비 전에는 원문을 다시 조회합니다."),
-        @ApiResponse(responseCode = "504", description = "FAILED/TIMEOUT: Solar 호출·재시도·대기를 합친 제한 시간(기본 25초) 초과. 원문을 유지하고 Retry-After 이후 POST로 재시도합니다.")
+        @ApiResponse(responseCode = "502", description = "FAILED: MISSING_TRANSLATION(번역 누락), INVALID_TRANSLATION(잘못된 결과), UPSTREAM_REJECTED(외부 AI 요청 거절). retryable=true일 때만 Retry-After 이후 POST로 재시도합니다."),
+        @ApiResponse(responseCode = "503", description = "TEMPORARY_ERROR(일시 장애), RATE_LIMITED(서버·외부 AI 호출 제한), CONFIGURATION_ERROR(외부 호출 비활성화 또는 서버 설정 오류), SOURCE_NOT_READY(원문 준비 전). retryable과 Retry-After를 확인합니다. 원문 준비 전에는 원문을 다시 조회합니다."),
+        @ApiResponse(responseCode = "504", description = "FAILED/TIMEOUT: 외부 AI 호출·재시도·대기를 합친 제한 시간(기본 25초) 초과. 원문을 유지하고 Retry-After 이후 POST로 재시도합니다.")
     })
     @PostMapping("/articles/lost-item/{id}/translations")
     ResponseEntity<TranslationResponse<TranslationData.LostItem>> lostItem(
@@ -274,9 +274,9 @@ public interface TranslationApi {
     @ApiResponses({
         @ApiResponse(responseCode = "202", description = "PENDING: Retry-After 이후 GET /translations/{translationId}로 조회합니다."),
         @ApiResponse(responseCode = "422", description = "UNAVAILABLE: UNSUPPORTED_CONTENT(번역 대상 없음), INPUT_TOO_LONG(8,000자 초과). 원문을 유지합니다."),
-        @ApiResponse(responseCode = "502", description = "FAILED: MISSING_TRANSLATION(번역 누락), INVALID_TRANSLATION(잘못된 결과), UPSTREAM_REJECTED(Solar 요청 거절). retryable=true일 때만 Retry-After 이후 POST로 재시도합니다."),
-        @ApiResponse(responseCode = "503", description = "TEMPORARY_ERROR(일시 장애), RATE_LIMITED(서버·Solar 호출 제한), CONFIGURATION_ERROR(서버 설정 오류), SOURCE_NOT_READY(원문 준비 전). retryable과 Retry-After를 확인합니다. 원문 준비 전에는 원문을 다시 조회합니다."),
-        @ApiResponse(responseCode = "504", description = "FAILED/TIMEOUT: Solar 호출·재시도·대기를 합친 제한 시간(기본 25초) 초과. 원문을 유지하고 Retry-After 이후 POST로 재시도합니다.")
+        @ApiResponse(responseCode = "502", description = "FAILED: MISSING_TRANSLATION(번역 누락), INVALID_TRANSLATION(잘못된 결과), UPSTREAM_REJECTED(외부 AI 요청 거절). retryable=true일 때만 Retry-After 이후 POST로 재시도합니다."),
+        @ApiResponse(responseCode = "503", description = "TEMPORARY_ERROR(일시 장애), RATE_LIMITED(서버·외부 AI 호출 제한), CONFIGURATION_ERROR(외부 호출 비활성화 또는 서버 설정 오류), SOURCE_NOT_READY(원문 준비 전). retryable과 Retry-After를 확인합니다. 원문 준비 전에는 원문을 다시 조회합니다."),
+        @ApiResponse(responseCode = "504", description = "FAILED/TIMEOUT: 외부 AI 호출·재시도·대기를 합친 제한 시간(기본 25초) 초과. 원문을 유지하고 Retry-After 이후 POST로 재시도합니다.")
     })
     @PostMapping("/team-recruitments/{id}/translations")
     ResponseEntity<TranslationResponse<TranslationData.Recruitment>> recruitment(
@@ -294,9 +294,9 @@ public interface TranslationApi {
     @ApiResponses({
         @ApiResponse(responseCode = "202", description = "PENDING: Retry-After 이후 GET /translations/{translationId}로 조회합니다."),
         @ApiResponse(responseCode = "422", description = "UNAVAILABLE: UNSUPPORTED_CONTENT(번역 대상 없음), INPUT_TOO_LONG(8,000자 초과). 원문을 유지합니다."),
-        @ApiResponse(responseCode = "502", description = "FAILED: MISSING_TRANSLATION(번역 누락), INVALID_TRANSLATION(잘못된 결과), UPSTREAM_REJECTED(Solar 요청 거절). retryable=true일 때만 Retry-After 이후 POST로 재시도합니다."),
-        @ApiResponse(responseCode = "503", description = "TEMPORARY_ERROR(일시 장애), RATE_LIMITED(서버·Solar 호출 제한), CONFIGURATION_ERROR(서버 설정 오류), SOURCE_NOT_READY(원문 준비 전). retryable과 Retry-After를 확인합니다. 원문 준비 전에는 원문을 다시 조회합니다."),
-        @ApiResponse(responseCode = "504", description = "FAILED/TIMEOUT: Solar 호출·재시도·대기를 합친 제한 시간(기본 25초) 초과. 원문을 유지하고 Retry-After 이후 POST로 재시도합니다.")
+        @ApiResponse(responseCode = "502", description = "FAILED: MISSING_TRANSLATION(번역 누락), INVALID_TRANSLATION(잘못된 결과), UPSTREAM_REJECTED(외부 AI 요청 거절). retryable=true일 때만 Retry-After 이후 POST로 재시도합니다."),
+        @ApiResponse(responseCode = "503", description = "TEMPORARY_ERROR(일시 장애), RATE_LIMITED(서버·외부 AI 호출 제한), CONFIGURATION_ERROR(외부 호출 비활성화 또는 서버 설정 오류), SOURCE_NOT_READY(원문 준비 전). retryable과 Retry-After를 확인합니다. 원문 준비 전에는 원문을 다시 조회합니다."),
+        @ApiResponse(responseCode = "504", description = "FAILED/TIMEOUT: 외부 AI 호출·재시도·대기를 합친 제한 시간(기본 25초) 초과. 원문을 유지하고 Retry-After 이후 POST로 재시도합니다.")
     })
     @PostMapping("/v2/chatroom/lost-item/{articleId}/{chatRoomId}/messages/{messageId}/translations")
     ResponseEntity<TranslationResponse<TranslationData.Message>> lostItemMessage(
@@ -318,9 +318,9 @@ public interface TranslationApi {
     @ApiResponses({
         @ApiResponse(responseCode = "202", description = "PENDING: Retry-After 이후 GET /translations/{translationId}로 조회합니다."),
         @ApiResponse(responseCode = "422", description = "UNAVAILABLE: UNSUPPORTED_CONTENT(번역 대상 없음), INPUT_TOO_LONG(8,000자 초과). 원문을 유지합니다."),
-        @ApiResponse(responseCode = "502", description = "FAILED: MISSING_TRANSLATION(번역 누락), INVALID_TRANSLATION(잘못된 결과), UPSTREAM_REJECTED(Solar 요청 거절). retryable=true일 때만 Retry-After 이후 POST로 재시도합니다."),
-        @ApiResponse(responseCode = "503", description = "TEMPORARY_ERROR(일시 장애), RATE_LIMITED(서버·Solar 호출 제한), CONFIGURATION_ERROR(서버 설정 오류), SOURCE_NOT_READY(원문 준비 전). retryable과 Retry-After를 확인합니다. 원문 준비 전에는 원문을 다시 조회합니다."),
-        @ApiResponse(responseCode = "504", description = "FAILED/TIMEOUT: Solar 호출·재시도·대기를 합친 제한 시간(기본 25초) 초과. 원문을 유지하고 Retry-After 이후 POST로 재시도합니다.")
+        @ApiResponse(responseCode = "502", description = "FAILED: MISSING_TRANSLATION(번역 누락), INVALID_TRANSLATION(잘못된 결과), UPSTREAM_REJECTED(외부 AI 요청 거절). retryable=true일 때만 Retry-After 이후 POST로 재시도합니다."),
+        @ApiResponse(responseCode = "503", description = "TEMPORARY_ERROR(일시 장애), RATE_LIMITED(서버·외부 AI 호출 제한), CONFIGURATION_ERROR(외부 호출 비활성화 또는 서버 설정 오류), SOURCE_NOT_READY(원문 준비 전). retryable과 Retry-After를 확인합니다. 원문 준비 전에는 원문을 다시 조회합니다."),
+        @ApiResponse(responseCode = "504", description = "FAILED/TIMEOUT: 외부 AI 호출·재시도·대기를 합친 제한 시간(기본 25초) 초과. 원문을 유지하고 Retry-After 이후 POST로 재시도합니다.")
     })
     @PostMapping("/chatroom/team-recruitment/{recruitmentId}/{chatRoomId}/messages/{messageId}/translations")
     ResponseEntity<TranslationResponse<TranslationData.Message>> recruitmentMessage(
@@ -342,9 +342,9 @@ public interface TranslationApi {
     @ApiResponses({
         @ApiResponse(responseCode = "202", description = "PENDING: Retry-After 이후 GET /translations/{translationId}로 조회합니다."),
         @ApiResponse(responseCode = "422", description = "UNAVAILABLE: UNSUPPORTED_CONTENT(번역 대상 없음), INPUT_TOO_LONG(8,000자 초과). 원문을 유지합니다."),
-        @ApiResponse(responseCode = "502", description = "FAILED: MISSING_TRANSLATION(번역 누락), INVALID_TRANSLATION(잘못된 결과), UPSTREAM_REJECTED(Solar 요청 거절). retryable=true일 때만 Retry-After 이후 POST로 재시도합니다."),
-        @ApiResponse(responseCode = "503", description = "TEMPORARY_ERROR(일시 장애), RATE_LIMITED(서버·Solar 호출 제한), CONFIGURATION_ERROR(서버 설정 오류), SOURCE_NOT_READY(원문 준비 전). retryable과 Retry-After를 확인합니다. 원문 준비 전에는 원문을 다시 조회합니다."),
-        @ApiResponse(responseCode = "504", description = "FAILED/TIMEOUT: Solar 호출·재시도·대기를 합친 제한 시간(기본 25초) 초과. 원문을 유지하고 Retry-After 이후 POST로 재시도합니다.")
+        @ApiResponse(responseCode = "502", description = "FAILED: MISSING_TRANSLATION(번역 누락), INVALID_TRANSLATION(잘못된 결과), UPSTREAM_REJECTED(외부 AI 요청 거절). retryable=true일 때만 Retry-After 이후 POST로 재시도합니다."),
+        @ApiResponse(responseCode = "503", description = "TEMPORARY_ERROR(일시 장애), RATE_LIMITED(서버·외부 AI 호출 제한), CONFIGURATION_ERROR(외부 호출 비활성화 또는 서버 설정 오류), SOURCE_NOT_READY(원문 준비 전). retryable과 Retry-After를 확인합니다. 원문 준비 전에는 원문을 다시 조회합니다."),
+        @ApiResponse(responseCode = "504", description = "FAILED/TIMEOUT: 외부 AI 호출·재시도·대기를 합친 제한 시간(기본 25초) 초과. 원문을 유지하고 Retry-After 이후 POST로 재시도합니다.")
     })
     @PostMapping("/callvan/posts/{postId}/chat/messages/{messageId}/translations")
     ResponseEntity<TranslationResponse<TranslationData.Message>> callvanMessage(

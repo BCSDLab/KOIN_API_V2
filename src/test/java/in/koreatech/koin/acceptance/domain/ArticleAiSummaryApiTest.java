@@ -15,6 +15,8 @@ import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.transaction.TestTransaction;
@@ -262,7 +264,22 @@ class ArticleAiSummaryApiTest extends AcceptanceTest {
     }
 
     @Test
-    void V2에서_성공한_요약은_원문과_분리된_항목으로_반환한다() throws Exception {
+    void V2에서_요약_생성이_꺼져_있고_요약이_없으면_원문만_반환한다() throws Exception {
+        properties.setEnabled(false);
+
+        mockMvc.perform(get("/v2/articles/{articleId}", article.getId()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.content").value("<p>내용</p>"))
+            .andExpect(jsonPath("$.ai_summary.status").value("UNAVAILABLE"))
+            .andExpect(jsonPath("$.ai_summary.items").isEmpty());
+
+        assertThat(articleAiSummaryRepository.findByArticleId(article.getId())).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void V2에서_성공한_요약은_생성_설정과_관계없이_원문과_분리된_항목으로_반환한다(boolean enabled) throws Exception {
+        properties.setEnabled(enabled);
         String content = "<p>내용</p>";
         String fingerprint = sourceReader.createFingerprint(ArticleSummarySourceSeed.from(article, content));
         ArticleAiSummary summary = ArticleAiSummary.waiting(

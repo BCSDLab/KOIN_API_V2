@@ -76,6 +76,37 @@ class ContentTranslationMigrationTest {
                 assertThat(result.next()).isTrue();
                 assertThat(result.getInt(1)).isEqualTo(1);
             }
+            statement.executeUpdate("""
+                INSERT INTO content_translations
+                    (id, cache_key, resource_type, resource_id, parent_id, room_id, source_version,
+                     target_language, model, prompt_version, status, translated_json, expires_at, created_at, updated_at)
+                VALUES ('previous-result', REPEAT('a', 64), 'ARTICLE_CONTENT', '12', 0, 0, REPEAT('b', 64),
+                        'en-US', 'solar-pro4', 'v3', 'SUCCESS', '{"content":"Hello"}',
+                        NOW() + INTERVAL 1 DAY, NOW(), NOW())
+                """);
+        }
+
+        Flyway reuseMigration = Flyway.configure().dataSource(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword())
+            .locations("classpath:db/migration").target("36").load();
+        assertThat(reuseMigration.migrate().migrationsExecuted).isEqualTo(3);
+        reuseMigration.validate();
+        try (Connection connection = connect(); Statement statement = connection.createStatement()) {
+            try (ResultSet result = statement.executeQuery("""
+                SELECT model, status, translated_json FROM content_translations WHERE id = 'previous-result'
+                """)) {
+                assertThat(result.next()).isTrue();
+                assertThat(result.getString("model")).isEqualTo("solar-pro4");
+                assertThat(result.getString("status")).isEqualTo("SUCCESS");
+                assertThat(result.getString("translated_json")).isEqualTo("{\"content\":\"Hello\"}");
+            }
+            try (ResultSet result = statement.executeQuery("""
+                SELECT COUNT(*) FROM information_schema.STATISTICS
+                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'content_translations'
+                  AND INDEX_NAME = 'idx_content_translations_reusable'
+                """)) {
+                assertThat(result.next()).isTrue();
+                assertThat(result.getInt(1)).isEqualTo(9);
+            }
         }
     }
 
