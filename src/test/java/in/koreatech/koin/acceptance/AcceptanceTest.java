@@ -44,6 +44,7 @@ import in.koreatech.koin.domain.translation.service.TranslationSourceReader;
 import in.koreatech.koin.infrastructure.fcm.FcmClient;
 import in.koreatech.koin.infrastructure.naver.service.NaverSmsService;
 import in.koreatech.koin.infrastructure.s3.client.S3ClientWrapper;
+import in.koreatech.koin.domain.graduation.repository.DetectGraduationCalculationRepository;
 import in.koreatech.koin.infrastructure.slack.eventlistener.OwnerEventListener;
 import in.koreatech.koin.infrastructure.slack.eventlistener.ReviewEventListener;
 import in.koreatech.koin.infrastructure.slack.eventlistener.StudentEventListener;
@@ -60,7 +61,7 @@ import jakarta.persistence.EntityManager;
 // 하위 클래스가 mock/spy 구성을 따로 선언하면 Spring 컨텍스트가 새로 뜬다. 필요한 대체 빈은 여기서만 선언한다.
 @MockBean({TeamRecruitmentDeadlineScheduler.class, TranslationAiClient.class, CallvanNotificationEventListener.class})
 @SpyBean({FcmClient.class, S3ClientWrapper.class, DiningReportRepository.class, DiningReportSequenceRepository.class,
-    CallvanPostRepository.class, TranslationSourceReader.class})
+    CallvanPostRepository.class, TranslationSourceReader.class, DetectGraduationCalculationRepository.class})
 @ActiveProfiles("test")
 @Transactional
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
