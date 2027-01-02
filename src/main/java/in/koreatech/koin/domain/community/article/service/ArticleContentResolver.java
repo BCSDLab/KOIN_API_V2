@@ -16,7 +16,7 @@ public class ArticleContentResolver {
     );
 
     private static final Pattern BATCH_CONTENT_URL = Pattern.compile(
-        "https://koin-notice-batch(?:-stage)?\\.bcsdlab\\.workers\\.dev/articles/content/board_[567]/[0-9a-f]{64}\\.txt"
+        "https://koin-notice-batch(?:-stage)?\\.bcsdlab\\.workers\\.dev/articles/content/board_(?:5|6|7|8|12|13)/[0-9a-f]{64}\\.txt"
     );
 
     private final S3ClientWrapper s3Client;

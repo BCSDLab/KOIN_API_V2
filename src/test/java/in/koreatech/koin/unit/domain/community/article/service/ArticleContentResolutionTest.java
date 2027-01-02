@@ -94,18 +94,23 @@ class ArticleContentResolutionTest {
     }
 
     @Test
-    void 공개_공지_R2_본문만_조회하고_첨부와_잘못된_주소는_요청하지_않는다() {
+    void 공개와_비공개_공지_R2_본문만_조회하고_첨부와_잘못된_주소는_요청하지_않는다() {
         String host = "https://koin-notice-batch.bcsdlab.workers.dev";
         String path = "/articles/content/board_6/" + "b".repeat(64) + ".txt";
         String stageUrl = host.replace("batch.", "batch-stage.") + path;
         assertThat(resolver.resolve(host + path)).isEqualTo(HTML);
         assertThat(resolver.resolve(stageUrl)).isEqualTo(HTML);
-        for (String other : List.of(host + path + "?debug", host + path.replace("board_6", "board_8"),
+        for (String board : List.of("8", "12", "13")) {
+            String privatePath = path.replace("board_6", "board_" + board);
+            assertThat(resolver.resolve(host + privatePath)).isEqualTo(HTML);
+        }
+        for (String other : List.of(host + path + "?debug", host + path.replace("board_6", "board_9"),
             host + path.replace("content", "attachments"), host + ".example.com" + path,
             host + path.replace("bb", "b"), host + "/runs/1/5.json", host + "/../" + path)) {
             assertThat(resolver.resolve(other)).isEqualTo(other);
         }
-        assertThat(requests).containsExactly(host + path, stageUrl);
+        assertThat(requests).containsExactly(host + path, stageUrl, host + path.replace("board_6", "board_8"),
+            host + path.replace("board_6", "board_12"), host + path.replace("board_6", "board_13"));
     }
 
     @Test

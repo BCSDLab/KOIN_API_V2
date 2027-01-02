@@ -2,6 +2,9 @@ package in.koreatech.koin.domain.community.article.ingest;
 
 import static in.koreatech.koin.global.code.ApiResponseCode.INVALID_REQUEST_BODY;
 
+import java.net.URI;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.sql.Timestamp;
@@ -37,6 +40,13 @@ public class NoticeIngestService {
 
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final String PORTAL = "https://portal.koreatech.ac.kr/ctt/bb/bulletin";
+    private static final String JOB = "https://job.koreatech.ac.kr/Community/Notice/NoticeView.aspx?nnum=";
+    private static final String JOB_ATTACHMENT =
+        "https://job.koreatech.ac.kr/App/System/Common/DownLoadAction.aspx?fN=";
+    private static final Timestamp JOB_NOTICE_START_DATE = Timestamp.valueOf("2026-09-28 00:00:00");
+    private static final Set<Integer> BOARDS = Set.of(5, 6, 7, 8, 12, 13);
+    private static final Map<Integer, Integer> PORTAL_BOARDS =
+        Map.of(5, 14, 6, 15, 7, 16, 12, 151, 13, 21);
     private static final String SHA256 = "[0-9a-f]{64}";
 
     private final JdbcTemplate jdbc;
@@ -64,7 +74,7 @@ public class NoticeIngestService {
         requireFields(body, Set.of("boardId", "posts"));
         int boardId = boardId(body);
         List<Integer> current = posts(body.get("posts"), 100);
-        if (current.isEmpty()) {
+        if (current.isEmpty() && !isJobBoard(boardId)) {
             throw invalid();
         }
         Set<Integer> present = new HashSet<>(current);
@@ -79,6 +89,15 @@ public class NoticeIngestService {
     }
 
     private List<Integer> candidateWindow(int boardId, int limit, int offset) {
+        if (isJobBoard(boardId)) {
+            return jdbc.queryForList("""
+                SELECT ka.portal_num FROM new_koreatech_articles ka
+                JOIN new_articles a ON a.id = ka.article_id
+                WHERE a.board_id = ? AND a.is_deleted = 0 AND ka.is_deleted = 0
+                AND ka.registered_at >= ?
+                ORDER BY ka.portal_num DESC LIMIT ? OFFSET ?
+                """, Integer.class, boardId, JOB_NOTICE_START_DATE, limit, offset);
+        }
         return jdbc.queryForList("""
             SELECT ka.portal_num FROM new_koreatech_articles ka
             JOIN new_articles a ON a.id = ka.article_id
@@ -120,11 +139,12 @@ public class NoticeIngestService {
         }
 
         // This existing board row is the serialization point for competing snapshots; never lock the whole table.
-        List<Integer> boards = jdbc.queryForList("SELECT id FROM boards WHERE id = ? AND is_deleted = 0 FOR UPDATE",
-            Integer.class, boardId);
+        List<Boolean> boards = jdbc.queryForList(
+            "SELECT is_notice FROM boards WHERE id = ? AND is_deleted = 0 FOR UPDATE", Boolean.class, boardId);
         if (boards.size() != 1) {
             throw invalid();
         }
+        boolean notice = boards.get(0);
         Set<Integer> allPosts = new HashSet<>(incoming);
         allPosts.addAll(withdrawn);
         Map<Integer, ExistingArticle> existing = findExisting(boardId, allPosts);
@@ -135,14 +155,14 @@ public class NoticeIngestService {
         for (IncomingArticle article : articles) {
             ExistingArticle old = existing.get(article.post());
             if (old == null) {
-                int id = insert(boardId, article);
+                int id = insert(boardId, notice, article);
                 syncAttachments(id, article.attachments());
                 long registeredAt = article.registeredAt().atZone(KST).toInstant().toEpochMilli();
                 if (registeredAt >= observedAt - 86_400_000L && registeredAt <= observedAt + 60_000L) {
                     created.add(new CreatedArticle(article.post(), id));
                 }
             } else if (!old.articleDeleted() && !old.portalDeleted()) {
-                update(old, boardId, article);
+                update(old, boardId, notice, article);
                 syncAttachments(old.id(), article.attachments());
             }
             // Moderated/deleted records are not restored by a source snapshot.
@@ -195,7 +215,7 @@ public class NoticeIngestService {
         return result;
     }
 
-    private int insert(int boardId, IncomingArticle article) {
+    private int insert(int boardId, boolean notice, IncomingArticle article) {
         GeneratedKeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(connection -> {
             PreparedStatement statement = connection.prepareStatement("""
@@ -205,7 +225,7 @@ public class NoticeIngestService {
             statement.setInt(1, boardId);
             statement.setString(2, article.title());
             statement.setString(3, contentUrl(boardId, article.contentSha256()));
-            statement.setBoolean(4, true);
+            statement.setBoolean(4, notice);
             return statement;
         }, keys);
         int id = Objects.requireNonNull(keys.getKey()).intValue();
@@ -217,19 +237,19 @@ public class NoticeIngestService {
         return id;
     }
 
-    private void update(ExistingArticle old, int boardId, IncomingArticle article) {
+    private void update(ExistingArticle old, int boardId, boolean notice, IncomingArticle article) {
         String contentUrl = contentUrl(boardId, article.contentSha256());
         // Legacy crawler kept the portal count in a.hit. Once a Worker URL replaces legacy HTML,
         // hit is strictly KOIN-local; relative subtraction avoids overwriting concurrent KOIN visits.
         boolean legacyHit = old.portalHit() == 0 && old.hit() > 0
             && (old.content() == null || !old.content().startsWith(origin + "/articles/content/board_"));
         if (!old.title().equals(article.title()) || !Objects.equals(old.content(), contentUrl)
-            || !old.isNotice() || legacyHit) {
+            || old.isNotice() != notice || legacyHit) {
             jdbc.update("""
                 UPDATE new_articles SET title = ?, content = ?, is_notice = ?,
                     hit = CASE WHEN ? THEN GREATEST(0, CAST(hit AS SIGNED) - ?) ELSE hit END
                 WHERE id = ? AND board_id = ? AND is_deleted = 0
-                """, article.title(), contentUrl, true, legacyHit, article.hit(), old.id(), boardId);
+                """, article.title(), contentUrl, notice, legacyHit, article.hit(), old.id(), boardId);
         }
         String url = originalUrl(boardId, article.post());
         Timestamp registeredAt = Timestamp.valueOf(article.registeredAt());
@@ -246,9 +266,9 @@ public class NoticeIngestService {
         Map<String, StoredAttachment> stored = new HashMap<>();
         jdbc.query("""
             SELECT id, hash, name, url, is_deleted FROM article_attachments
-            WHERE article_id = ? LIMIT 1001
+            WHERE article_id = ? LIMIT 10001
             """, rs -> {
-                if (stored.size() >= 1000) {
+                if (stored.size() >= 10_000) {
                     throw invalid();
                 }
                 String hash = HexFormat.of().formatHex(rs.getBytes("hash"));
@@ -281,15 +301,43 @@ public class NoticeIngestService {
     }
 
     private static String originalUrl(int boardId, int post) {
+        if (isJobBoard(boardId)) {
+            return JOB + post;
+        }
         return PORTAL + "?b=" + portalBoard(boardId) + "&ls=60&ln=1&dm=r&p=" + post;
     }
 
     private static int portalBoard(int boardId) {
-        return boardId + 9;
+        Integer board = PORTAL_BOARDS.get(boardId);
+        if (board == null) {
+            throw invalid();
+        }
+        return board;
+    }
+
+    private static boolean isJobBoard(int boardId) {
+        return boardId == 8;
+    }
+
+    private static boolean validAttachmentUrl(int boardId, int post, String url) {
+        if (isJobBoard(boardId)) {
+            if (!url.startsWith(JOB_ATTACHMENT) || url.indexOf('&') >= 0 || url.indexOf('#') >= 0) {
+                return false;
+            }
+            try {
+                String query = URI.create(url).getRawQuery();
+                return !URLDecoder.decode(query.substring("fN=".length()), StandardCharsets.UTF_8).isBlank();
+            } catch (IllegalArgumentException e) {
+                return false;
+            }
+        }
+        return url.matches("https://portal\\.koreatech\\.ac\\.kr/ctt/bb/bulletin\\?b="
+            + portalBoard(boardId) + "&p=" + post + "&a=fd&fs=[1-9][0-9]*");
     }
 
     private static List<IncomingArticle> articles(JsonNode values, int boardId) {
-        if (values == null || !values.isArray() || values.isEmpty() || values.size() > 100) {
+        if (values == null || !values.isArray() || values.size() > 100
+            || (values.isEmpty() && !isJobBoard(boardId))) {
             throw invalid();
         }
         List<IncomingArticle> result = new ArrayList<>();
@@ -324,8 +372,7 @@ public class NoticeIngestService {
                 requireFields(file, Set.of("name", "url", "sha256"));
                 String name = text(file.get("name"), 1024);
                 String url = text(file.get("url"), 2048);
-                if (!url.matches("https://portal\\.koreatech\\.ac\\.kr/ctt/bb/bulletin\\?b="
-                    + portalBoard(boardId) + "&p=" + post + "&a=fd&fs=[1-9][0-9]*")) {
+                if (!validAttachmentUrl(boardId, post, url)) {
                     throw invalid();
                 }
                 String fileHash = hash(file.get("sha256"));
@@ -357,7 +404,7 @@ public class NoticeIngestService {
 
     private static int boardId(JsonNode body) {
         int boardId = positiveInt(body.get("boardId"));
-        if (boardId < 5 || boardId > 7) {
+        if (!BOARDS.contains(boardId)) {
             throw invalid();
         }
         return boardId;
